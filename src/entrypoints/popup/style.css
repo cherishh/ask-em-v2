@@ -1,0 +1,229 @@
+@import '../../ui/theme.css';
+
+body {
+  width: 362px;
+  margin: 0;
+  background: var(--surface);
+  color: var(--ink);
+  font: 13px/1.5 var(--font);
+  -webkit-font-smoothing: antialiased;
+}
+header,
+section,
+footer {
+  padding: 15px 18px;
+}
+header {
+  padding-block: 16px;
+}
+section,
+footer {
+  border-top: 1px solid var(--line);
+}
+.brand,
+.inline,
+#toggle,
+h2,
+#pair {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+h1,
+h2,
+p {
+  margin: 0;
+}
+h1 {
+  font-size: 19px;
+  letter-spacing: -0.7px;
+  line-height: 1.2;
+  font-weight: 660;
+}
+h2 {
+  font-size: 13px;
+  font-weight: 600;
+}
+h2 svg {
+  color: var(--muted);
+}
+.brand small {
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+p {
+  color: var(--muted);
+  font-size: 12px;
+  margin-top: 4px;
+}
+#toggle {
+  padding-inline: 4px;
+  margin-right: -4px;
+  color: var(--muted);
+  font-size: 12px;
+  gap: 8px;
+}
+#toggle:hover {
+  background: none;
+}
+.track {
+  width: 32px;
+  height: 19px;
+  display: block;
+  background: var(--muted);
+  border-radius: 14px;
+  padding: 2px;
+  transition: background 0.16s;
+}
+.track:after {
+  content: '';
+  display: block;
+  background: #fff;
+  border-radius: 50%;
+  width: 15px;
+  height: 15px;
+  box-shadow: 0 1px 2px #0002;
+  transition: transform 0.16s;
+}
+[aria-checked='true'] .track {
+  background: #14765a;
+}
+[aria-checked='true'] .track:after {
+  transform: translateX(13px);
+}
+#choices {
+  margin-top: 12px;
+}
+.toggle-group {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.toggle {
+  font-size: 12px;
+  height: 34px;
+  padding-inline: 5px;
+  gap: 5px;
+  position: relative;
+  box-shadow: 0 1px 2px #18181b08;
+}
+.toggle .selected-mark {
+  display: none;
+}
+.toggle[aria-pressed='true'] .selected-mark {
+  display: block;
+}
+#appearance {
+  display: flex;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--subtle);
+}
+#appearance label {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: 6px;
+  padding: 5px 11px;
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 12px;
+}
+#appearance svg {
+  width: 14px;
+  height: 14px;
+}
+#appearance input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+#appearance label:hover {
+  color: var(--ink);
+}
+#appearance label:has(:checked) {
+  color: var(--ink);
+  background: var(--surface);
+  font-weight: 500;
+  box-shadow: 0 1px 3px #0002;
+}
+#appearance label:has(:focus-visible) {
+  outline: 2px solid var(--ring);
+}
+#state {
+  color: var(--active);
+  background: var(--active-bg);
+  border-radius: 6px;
+  padding: 3px 7px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 16px;
+}
+#state.error {
+  color: var(--warn);
+  background: var(--warn-bg);
+}
+#pair {
+  margin-top: 10px;
+}
+#pair small {
+  font-size: 11px;
+}
+.file {
+  display: inline-flex;
+  align-items: center;
+  position: relative;
+  cursor: pointer;
+  padding: 0 9px;
+  height: 29px;
+  border-radius: 7px;
+}
+.file input {
+  position: absolute;
+  opacity: 0;
+  inset: 0;
+  width: 100%;
+  cursor: pointer;
+}
+.outline {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  font-size: 12px;
+  box-shadow: 0 1px 2px #18181b08;
+}
+.outline:hover {
+  background: var(--hover);
+}
+footer {
+  background: var(--subtle);
+  padding-top: 12px;
+}
+footer p {
+  font-size: 11.5px;
+  margin-top: 7px;
+}
+#clear {
+  padding: 0 7px;
+  color: var(--muted);
+  font-size: 12px;
+}
+#clear:hover,
+#clear.confirm,
+.failure {
+  color: var(--danger);
+}
+#count {
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+}
+#export svg {
+  width: 14px;
+  height: 14px;
+}

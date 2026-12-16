@@ -1,0 +1,115 @@
+import { it, expect, describe } from 'vitest'
+import { gzipSync, strToU8 } from 'fflate'
+import { identify, sameThread, decode, encode, chunkSize, type Turn } from '../src/shared/model'
+import { newTurn } from '../src/content/delivery'
+import { resolveFiles } from '../src/content/files'
+import { eligible } from '../src/content/history'
+import { claudeFrame, matchClaude, geminiHistory, gptHistory } from '../src/providers/history'
+
+function row(key: string, question = 'test'): Turn {
+  return { key, question, answer: 'ok', parts: [], busy: false }
+}
+
+describe('native submit evidence', () => {
+  it('ignores other sites, workspaces, previews and temporary pages', () => {
+    for (const url of [
+      'https://chatgpt.com.evil.test/c/test',
+      'https://chatgpt.com/?temporary-chat=true',
+      'https://claude.ai/project/abc',
+      'https://gemini.google.com/share/id',
+    ]) {
+      expect(identify(url)).toBeUndefined()
+    }
+    expect(identify('https://claude.ai/new')?.thread).toBeUndefined()
+    expect(identify('https://chatgpt.com/c/123')?.thread?.id).toBe('123')
+  })
+  it('keeps Google account slots separate', () => {
+    const thread = (n: number) => identify('https://gemini.google.com/u/' + n + '/app/123')?.thread
+    expect(sameThread(thread(0), thread(0))).toBe(true)
+    expect(sameThread(thread(0), thread(1))).toBe(false)
+  })
+  it('requires one new, matching turn', () => {
+    const baseline = new Set(['a'])
+    expect(newTurn([row('a')], baseline, 'test', 0)).toBeUndefined()
+    expect(newTurn([row('b', 'different')], baseline, 'test', 0)).toBeUndefined()
+    expect(newTurn([row('b'), row('c')], baseline, 'test', 0)).toBeUndefined()
+    expect(newTurn([row('a'), row('b', 'You said: test')], baseline, 'test', 0)?.key).toBe('b')
+    expect(newTurn([row('b', 'test.pdf\nPDF\ntest')], baseline, 'test', 1)?.key).toBe('b')
+  })
+  it('never includes the history before the first broadcast', () => {
+    const seen = new Set<string>()
+    const rows = ['past', 'first', 'next'].map((x) => row(x))
+    expect(eligible(rows.slice(2), 'first', seen)).toEqual([])
+    expect(eligible(rows, 'first', seen)).toEqual(rows.slice(1))
+    expect(eligible([row('past'), row('next'), row('new')], 'first', seen)).toEqual([row('next'), row('new')])
+  })
+})
+
+describe('original attachment handling', () => {
+  const pdf = { name: 'invoice.pdf', mime: 'application/pdf' },
+    img = { name: 'sample.png', mime: 'image/png' }
+  it('matches visible order after removal', () => {
+    expect(resolveFiles([img, pdf], ['Remove invoice.pdf'])).toEqual([pdf])
+    expect(resolveFiles([img, pdf], ['PDF\ninvoice', ''])).toEqual([pdf, img])
+  })
+  it('refuses ambiguous replacement and partial sets', () => {
+    expect(() => resolveFiles([pdf], ['Remove private-invoice.pdf'])).toThrow()
+    expect(() => resolveFiles([pdf, { ...pdf }], ['Remove invoice.pdf'])).toThrow()
+    expect(() => resolveFiles([img], ['Remove sample.png', 'invoice.pdf'])).toThrow()
+    expect(() => resolveFiles([img, { ...img, name: 'other.png' }], ['', ''])).toThrow()
+  })
+  it('permits auto-suffixed previews only for controlled uploads', () => {
+    expect(resolveFiles([img, pdf], ['Remove sample(1).webp', 'Remove invoice(1).pdf'], true)).toEqual([
+      img,
+      pdf,
+    ])
+    expect(() => resolveFiles([pdf], ['Remove invoice(1).pdf'])).toThrow()
+  })
+  it('round trips a full chunk over the JSON messaging boundary', () => {
+    const data = Uint8Array.from({ length: chunkSize }, (_, i) => i % 256)
+    expect(Buffer.from(decode(encode(data))).equals(data)).toBe(true)
+  })
+})
+
+describe('provider history contracts', () => {
+  it('keeps ChatGPT final answers, excludes tools and temporary threads', () => {
+    const msg = (role: string, text: string, channel: string) => ({
+      author: { role },
+      content: { content_type: 'text', parts: [text] },
+      id: 'x',
+      channel,
+    })
+    const root = {
+      conversation_id: 'id',
+      messages: [
+        msg('user', 'Q', 'final'),
+        msg('assistant', 'public', 'final'),
+        msg('assistant', 'hidden', 'analysis'),
+        { ...msg('assistant', 'tool', 'final'), recipient: 'python' },
+      ],
+    }
+    expect(gptHistory(root, 'id')).toEqual([{ key: 'x', question: 'Q', answer: 'public' }])
+    expect(gptHistory({ ...root, is_temporary_chat: true }, 'id')).toEqual([])
+    expect(gptHistory(root, 'different')).toEqual([])
+  })
+  it('unwraps Gemini batch responses without forwarding envelope metadata', () => {
+    const turn = [['c_123', 'r_abc'], null, [['Question']], [[[null, ['Answer']]]]]
+    const raw = ")]}'\n\n" + JSON.stringify([['wrb.fr', 'rpc', JSON.stringify([[turn]])]])
+    expect(geminiHistory(raw, '123')).toEqual([{ question: 'Question', answer: 'Answer', key: 'abc' }])
+    expect(geminiHistory(raw, '456')).toEqual([])
+  })
+  it('checks a compressed Claude Connect frame and skips unmatched fragments', () => {
+    const field = (n: number, b: Uint8Array) => new Uint8Array([(n << 3) | 2, b.length, ...b])
+    const body = new Uint8Array([
+      ...field(2, strToU8('id')),
+      ...['Q', 'A'].flatMap((t) => [...field(5, field(9, strToU8(t)))]),
+    ])
+    const compressed = gzipSync(field(1, field(1, body)))
+    const frame = new Uint8Array([1, 0, 0, 0, compressed.length, ...compressed])
+    expect(matchClaude(claudeFrame(frame, 'id'), ['Q'])).toEqual([{ question: 'Q', answer: 'A' }])
+    expect(claudeFrame(frame, 'other')).toEqual([])
+    expect(claudeFrame(frame.slice(0, 10), 'id')).toEqual([])
+    expect(matchClaude(['Q', 'tool', 'A'], ['Q'])).toEqual([])
+    expect(matchClaude(['Q', 'A', 'Q', 'B'], ['Q'])).toEqual([])
+  })
+})

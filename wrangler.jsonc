@@ -1,0 +1,16 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "example-archive",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-16",
+  "workers_dev": true,
+  "preview_urls": false,
+  "secrets": { "required": ["ARCHIVE_KEY"] },
+  "r2_buckets": [{ "binding": "ARCHIVE", "bucket_name": "example-archive" }],
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 0.05,
+    "logs": { "enabled": true, "invocation_logs": false },
+    "traces": { "enabled": true, "head_sampling_rate": 0.01 }
+  }
+}

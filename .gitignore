@@ -1,0 +1,12 @@
+tmp/
+node_modules/
+.output/
+.wxt/
+.wrangler/
+.dev.vars*
+.env*
+*.private.json
+.DS_Store
+coverage/
+worker/env.d.ts
+askem-logs-*.json

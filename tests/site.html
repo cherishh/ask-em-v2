@@ -1,0 +1,171 @@
+<!doctype html>
+<html>
+  <meta charset="utf-8" /><style>
+    body {
+      font: 18px sans-serif;
+      margin: 8vh auto;
+      width: 640px;
+    }
+    form {
+      padding: 16px;
+      border-radius: 20px;
+      border: 1px solid #ccc;
+    }
+    [role='textbox'] {
+      min-height: 50px;
+      padding: 6px;
+    }
+    button {
+      padding: 10px;
+    }
+    #chat {
+      min-height: 260px;
+    }
+  </style>
+  <body>
+    <div id="chat"></div>
+    <form>
+      <section></section>
+      <div role="textbox" contenteditable="true"></div>
+      <input type="file" multiple hidden /><button type="submit">Send</button>
+    </form>
+    <script>
+      // Keep the startup reference, as a site can cache the scheduler long
+      // before receiving a background delivery.
+      const idle = window.requestIdleCallback.bind(window)
+      window.phases = []
+      document.addEventListener('askem:gemini-delivery', (event) => window.phases.push(event.detail))
+      const g = location.hostname === 'chatgpt.com',
+        m = location.hostname === 'gemini.google.com'
+      const f = document.querySelector('form'),
+        ed = f.querySelector('div'),
+        b = f.querySelector('button'),
+        input = f.querySelector('input'),
+        files = f.querySelector('section')
+      b.ariaLabel = g ? 'Send' : 'Send message'
+      f.onsubmit = (e) => e.preventDefault()
+      if (g) {
+        ed.className = 'ProseMirror'
+        ed.dataset.composerMarkdown = 'true'
+        // The real site can enable Send before its general upload input is available.
+        input.disabled = true
+        setTimeout(() => (input.disabled = false), 900)
+      } else if (m) {
+        ed.className = 'ql-editor'
+        f.className = 'text-input-field'
+        const mode = document.createElement('button')
+        mode.type = 'button'
+        mode.dataset.testId = 'bard-mode-menu-button'
+        mode.innerText = 'Neon'
+        if (window.coldGemini) {
+          // The first editor is interactive but disposable. The real composer
+          // and the current model label appear in two separate renders.
+          const shell = f.cloneNode(true)
+          const transient = shell.querySelector('[role=textbox]')
+          const submit = shell.querySelector('button')
+          window.premature = 0
+          transient.oninput = () => window.premature++
+          submit.onclick = (e) => {
+            e.preventDefault()
+            window.premature++
+          }
+          f.replaceWith(shell)
+          window.hydrate = () => shell.replaceWith(f)
+          window.loadMode = () => f.append(mode)
+        } else f.append(mode)
+      } else {
+        ed.dataset.testid = 'chat-input'
+        input.id = 'chat-input-file-upload-onpage'
+      }
+      let refs = []
+      const update = () => (b.disabled = !(ed.innerText.trim() || refs.length))
+      ed.oninput = update
+      function receive(list) {
+        const copy = Array.from(list)
+        for (const file of copy) {
+          const item = document.createElement(m ? 'uploader-file-preview' : 'button')
+          item.textContent = file.name
+          if (!m) {
+            item.type = 'button'
+            item.ariaLabel = 'Remove ' + file.name
+          }
+          files.append(item)
+          refs.push(file)
+        }
+        update()
+      }
+      input.onchange = () => {
+        if (!input.disabled) receive(input.files)
+        input.value = ''
+      }
+      ed.onpaste = (e) => {
+        if (m && e.clipboardData.files.length) {
+          e.preventDefault()
+          const files = Array.from(e.clipboardData.files)
+          // Reproduce a Gemini attachment preview suspended in a hidden tab.
+          if (window.coldGemini) idle(() => receive(files))
+          else if (document.hidden)
+            document.addEventListener('visibilitychange', () => receive(files), { once: true })
+          else setTimeout(() => receive(files), 7200)
+        }
+      }
+      ed.onkeydown = (e) => {
+        if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+          e.preventDefault()
+          b.click()
+        }
+      }
+      window.sent = []
+      b.onclick = async () => {
+        if (b.disabled) return
+        const q = ed.innerText.trim(),
+          id = crypto.randomUUID()
+        if (m && window.coldGemini) await new Promise((resume) => idle(resume))
+        const record = { q, id, names: refs.map((f) => f.name) }
+        window.sent.push(record)
+        const submitted = refs
+        ed.innerHTML = ''
+        files.replaceChildren()
+        refs = []
+        update()
+        if (m && window.coldGemini) {
+          const pending = document.createElement('pending-request')
+          pending.append(document.createElement('user-query'))
+          pending.firstChild.textContent = q
+          document.querySelector('#chat').append(pending)
+          await new Promise((resume) => {
+            window.acknowledge = resume
+          })
+          pending.remove()
+        }
+        if (window.sent.length === 1) history.pushState({}, '', (g ? '/c/' : m ? '/app/' : '/chat/') + id)
+        const chat = document.querySelector('#chat')
+        const safe = q.replaceAll('&', '&amp;').replaceAll('<', '&lt;')
+        chat.insertAdjacentHTML(
+          'beforeend',
+          g
+            ? '<div data-accepted-prompt-id="' +
+                id +
+                '">' +
+                safe +
+                '</div><div data-chatgpt-assistant-response>Answer</div>'
+            : m
+              ? '<div id="' +
+                id +
+                '"><user-query>' +
+                safe +
+                '</user-query><model-response>Answer</model-response></div>'
+              : '<div data-turn-key="' +
+                id +
+                '"><div data-testid="user-message">' +
+                safe +
+                '</div></div><div data-turn-key="' +
+                id +
+                '-hub-reply">Answer</div>',
+        )
+        record.sizes = await Promise.all(submitted.map(async (f) => (await f.arrayBuffer()).byteLength))
+      }
+      update()
+    </script>
+  </body>
+</html>

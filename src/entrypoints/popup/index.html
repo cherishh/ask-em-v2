@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>AskEm 2</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header class="row">
+      <div class="brand">
+        <img src="/icon/48.png" width="29" height="29" alt="" />
+        <h1>AskEm</h1>
+        <small id="version"></small>
+      </div>
+      <button id="toggle" type="button" role="switch" aria-label="启用 AskEm" aria-checked="false" disabled>
+        <span id="enabled"></span><span class="track"></span>
+      </button>
+    </header>
+    <main>
+      <section>
+        <h2>新对话默认同发给</h2>
+        <p>当前页始终发送，追问时默认只发当前页。</p>
+        <div id="choices"></div>
+      </section>
+      <section class="row">
+        <h2 id="appearance-label">外观</h2>
+        <div id="appearance" role="radiogroup" aria-labelledby="appearance-label">
+          <label title="收件人栏跟随网页，弹窗跟随系统"
+            ><input type="radio" name="appearance" value="auto" checked />自动</label
+          >
+          <label><input type="radio" name="appearance" value="light" />浅色</label>
+          <label><input type="radio" name="appearance" value="dark" />深色</label>
+        </div>
+      </section>
+      <section>
+        <div class="row">
+          <h2 id="cloud">私有云归档</h2>
+          <div class="inline">
+            <span id="state" role="status">正在连接…</span
+            ><button class="outline" id="flush" hidden>重试</button>
+          </div>
+        </div>
+        <p>从首次同发开始，保存对话、附件和后续追问。</p>
+        <div id="pair" hidden>
+          <label class="file outline" for="config"
+            >选择配对文件<input id="config" type="file" accept=".json"
+          /></label>
+          <small>请选择 worker.private.json</small>
+        </div>
+      </section>
+    </main>
+    <footer>
+      <div class="row">
+        <h2 id="logs">诊断日志 <span id="count"></span></h2>
+        <div class="inline">
+          <button id="clear" title="清空日志" aria-label="清空日志" disabled></button
+          ><button id="export" class="outline" disabled>导出日志</button>
+        </div>
+      </div>
+      <p id="feedback" role="status">仅保存在本机，不记录正文、文件名或密钥。</p>
+    </footer>
+    <script type="module" src="main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,155 @@
+import { report } from './log'
+import { reasonCode } from '../shared/log'
+import { identify, norm, sameThread, type Group, type Provider } from '../shared/model'
+import { ask } from '../shared/protocol'
+import { editorText, enabled, unsafePage, type Site } from '../providers/dom'
+import { newTurn, until } from './delivery'
+import { resolveFiles, stageFiles } from './files'
+
+export interface CaptureState {
+  targets: () => Provider[]
+  group: () => Group | undefined
+  allowed: () => boolean
+  start: (id: string, targets: Provider[], files: boolean) => void
+  update: (group?: Group, issue?: string) => void
+}
+export function listen(site: Site, state: CaptureState) {
+  let files: File[] = []
+  let waiting = false
+  function remember(event: Event) {
+    if (!event.isTrusted || !state.allowed() || unsafePage()) return
+    const c = site.composer()
+    if (!c) return
+    let list: FileList | null | undefined
+    if (event instanceof ClipboardEvent && c.root.contains(event.target as Node))
+      list = event.clipboardData?.files
+    if (event instanceof DragEvent && event.type === 'drop') list = event.dataTransfer?.files
+    if (
+      event.target instanceof HTMLInputElement &&
+      event.target.type === 'file' &&
+      (c.root.contains(event.target) || event.target.id.startsWith('chat-input-file-upload'))
+    )
+      list = event.target.files
+    // Snapshot synchronously. React can clear the live FileList before the next microtask.
+    if (list?.length) files = files.concat(Array.from(list))
+  }
+  for (const event of ['paste', 'drop', 'change']) document.addEventListener(event, remember, true)
+  // Clear detached File objects once the user explicitly removes the last preview.
+  document.addEventListener(
+    'click',
+    (event) => {
+      if (!event.isTrusted || !files.length || !(event.target instanceof Element)) return
+      const c = site.composer()
+      const remove = event.target.closest('button')?.ariaLabel
+      if (!c?.root.contains(event.target) || !remove || !/^(remove |close |移除|删除)/i.test(remove)) return
+      const snapshot = files
+      setTimeout(() => {
+        const current = site.composer()
+        if (
+          files === snapshot &&
+          current &&
+          !current.attachments.length &&
+          !current.uploading &&
+          !current.root.classList.contains('with-file-preview')
+        )
+          files = []
+      }, 400)
+    },
+    true,
+  )
+  function capture(event: Event) {
+    if (!event.isTrusted || waiting || !state.allowed()) return
+    if (event instanceof KeyboardEvent && event.key !== 'Enter') return
+    const c = site.composer()
+    const page = identify(location.href)
+    if (!c || !page || unsafePage()) return
+    if (event instanceof KeyboardEvent) {
+      if (
+        event.key !== 'Enter' ||
+        event.shiftKey ||
+        event.altKey ||
+        event.isComposing ||
+        event.keyCode === 229 ||
+        event.repeat ||
+        !c.ed.contains(event.target as Node)
+      )
+        return
+      if (c.button && !enabled(c.button)) return
+    } else if (!enabled(c.button) || !c.button.contains(event.target as Node)) return
+    const targets = state.targets()
+    if (!targets.length && !state.group()) {
+      files = []
+      return
+    }
+    const text = editorText(c.ed)
+    let selected: File[] = [],
+      issue: string | undefined
+    try {
+      selected = resolveFiles(files, c.attachments)
+      if (!c.attachments.length && (files.length || c.root.classList.contains('with-file-preview')))
+        issue = '无法确定当前附件，未同发'
+    } catch {
+      issue = '附件与草稿不匹配，未同发'
+    }
+    if (!norm(text) && !selected.length && !issue) return
+    const prior = new Set(site.turns().map((t) => t.key))
+    const id = crypto.randomUUID()
+    const started = Date.now()
+    report({
+      event: 'submit_intent',
+      trace: id,
+      targets,
+      files: c.attachments.length,
+      existing: !!page.thread,
+    })
+    waiting = true
+    void (async () => {
+      try {
+        const { thread, turn } = await until(
+          () => {
+            const current = identify(location.href)
+            if (!current?.thread || current.provider !== page.provider || unsafePage()) return
+            if (page.thread && !sameThread(current.thread, page.thread)) throw Error('已离开原会话')
+            const turn = newTurn(site.turns(), prior, text, c.attachments.length)
+            if (turn) return { thread: current.thread, turn }
+          },
+          () => (site.hasPendingTurn?.() ? 120000 : 35000),
+          '未确认原页提交，未同发',
+        )
+        files = []
+        report({
+          event: 'source_confirmed',
+          trace: id,
+          ms: Date.now() - started,
+          files: selected.length,
+          reason: issue ? reasonCode(issue) : undefined,
+        })
+        state.start(id, targets, !!selected.length)
+        waiting = false
+        const payload = {
+          id,
+          text,
+          files: await stageFiles(id, selected).catch(() => {
+            issue = '附件暂存失败，未同发'
+            return []
+          }),
+        }
+        if (!sameThread(identify(location.href)?.thread, thread) || unsafePage()) throw Error('已离开原会话')
+        const result = await ask<{ group: Group; issue?: string } | undefined>({
+          type: 'submit',
+          intent: { newChat: !page.thread, thread, turn: turn.key, targets, payload, issue },
+        })
+        if (sameThread(identify(location.href)?.thread, thread)) state.update(result?.group, result?.issue)
+      } catch (e) {
+        report({ event: 'source_failed', trace: id, ms: Date.now() - started, reason: reasonCode(e) })
+        waiting = false
+        state.update(undefined, e instanceof Error ? e.message : '未确认提交')
+      }
+    })()
+  }
+  document.addEventListener('keydown', capture, true)
+  document.addEventListener('click', capture, true)
+  return () => {
+    files = []
+  }
+}
