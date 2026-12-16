@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { groupTitle, nativeTitle, relativeTime } from '../src/shared/conversations'
 import { sanitize, reasonCode, type Diagnostic } from '../src/shared/log'
 import { overlaps, relativePoint, sharedPosition, spots, type Position } from '../src/shared/placement'
 
@@ -103,5 +104,22 @@ describe('diagnostic boundary', () => {
     ).toEqual({ event: 'target_failed' })
     expect(reasonCode(new Error('目标已有草稿，已保留'))).toBe('draft')
     expect(reasonCode('unexpected request URL')).toBe('unknown')
+  })
+})
+
+describe('recent conversations', () => {
+  it('uses a native title without the site brand or placeholder', () => {
+    expect(nativeTitle('  关于一首歌   - Claude  ')).toBe('关于一首歌')
+    expect(nativeTitle('ChatGPT — 生图')).toBe('生图')
+    expect(nativeTitle('Google Gemini')).toBeUndefined()
+    expect(nativeTitle('New chat - DeepSeek')).toBeUndefined()
+    expect(nativeTitle('https://claude.ai/chat/abc')).toBeUndefined()
+    expect(nativeTitle('A - B')).toBe('A - B')
+  })
+  it('uses the first site as a fallback and distinguishes elapsed minutes from hours', () => {
+    expect(groupTitle({ id: 'group', members: {}, primary: 'claude', last: [] })).toBe('Claude 对话')
+    expect(relativeTime(0, 45000)).toBe('刚刚')
+    expect(relativeTime(0, 120000)).toBe('2 分钟前')
+    expect(relativeTime(0, 3600000)).toBe('1 小时前')
   })
 })

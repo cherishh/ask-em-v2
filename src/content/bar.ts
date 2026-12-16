@@ -1,5 +1,6 @@
 import { ArrowUpRight, BookmarkCheck, CheckCheck, Cloud, Ellipsis, X } from 'lucide'
 import { labels, providers, type Appearance, type Group, type Provider, type Result } from '../shared/model'
+import { groupTitle } from '../shared/conversations'
 import { followTheme } from '../ui/appearance'
 import type { Point, Position, Slot } from '../shared/placement'
 import { button, el, icon, logo, providerGroup } from '../ui/controls'
@@ -167,6 +168,11 @@ export function createBar(
     }
 
     panel.replaceChildren()
+    if (s.group) {
+      const heading = el('div', 'group-title', groupTitle(s.group))
+      heading.title = heading.textContent!
+      panel.append(heading)
+    }
     if (s.notice) panel.append(el('div', 'warn', s.notice))
     for (const p of others) {
       const result = s.results[p]
@@ -195,7 +201,7 @@ export function createBar(
       if (s.blocked.has(p)) panel.append(el('div', 'warn', '切到目标页处理弹窗。关闭后将继续投递。'))
       if (result?.reason) panel.append(el('div', 'warn', result.reason))
     }
-    if (!panel.childElementCount) {
+    if (!s.group && !panel.childElementCount) {
       const recipients = el('div', 'recipients')
       recipients.append(el('span', '', active ? '本条发送至' : '仅当前页'))
       for (const p of [provider, ...s.targets]) {

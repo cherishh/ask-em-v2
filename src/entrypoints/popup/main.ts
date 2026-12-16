@@ -5,6 +5,7 @@ import { logLimit, type LogEntry } from '../../shared/log'
 import { followTheme } from '../../ui/appearance'
 import { icon, providerGroup } from '../../ui/controls'
 import { setupPosition } from './position'
+import { setupRecent } from './recent'
 
 const get = (id: string) => document.getElementById(id)!
 const theme = followTheme(document.documentElement)
@@ -31,6 +32,7 @@ get('version').textContent = 'v' + version
 download.prepend(icon(Download))
 clear.append(icon(Trash2))
 void setupPosition(() => notify('无法读取或保存位置，请重试。', true))
+setupRecent((message) => notify(message, true))
 
 function notify(text: string, error = false) {
   clearTimeout(noticeTimer)

@@ -21,6 +21,16 @@
   background: var(--surface);
   box-shadow: var(--shadow);
 }
+.group-title {
+  margin: 0 4px 4px;
+  padding: 6px 5px 9px;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 .bar {
   position: relative;
   display: flex;

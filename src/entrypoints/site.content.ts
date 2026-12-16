@@ -87,6 +87,7 @@ export default defineContentScript({
                 ? latest
                 : undefined,
           }).catch(() => {
+            if (identify(location.href)?.url !== thread.url) return
             notice = '请在浏览器标签栏查看目标'
             draw()
           })
@@ -232,6 +233,7 @@ export default defineContentScript({
       const next = page?.url ?? ''
       const priv = !page || unsafePage()
       if (route !== next || privatePage !== priv) {
+        refreshing++
         route = next
         privatePage = priv
         loaded = false
@@ -244,7 +246,7 @@ export default defineContentScript({
         latest = ''
         pending = []
         hint = undefined
-        resetFiles()
+        resetFiles(priv ? undefined : page?.thread)
         archive.clear(page?.thread)
         document.dispatchEvent(new CustomEvent('askem:scope', { detail: '' }))
         if (!priv) void refresh()

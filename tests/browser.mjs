@@ -256,6 +256,97 @@ async function send(p, text, files = false) {
   await ed.fill(text)
   await ed.press('Enter')
 }
+async function recentConversations(popup) {
+  simulateColdGemini = false
+  async function create(url, title, text) {
+    const source = await ctx.newPage()
+    await source.goto(url)
+    await button(source, 'gemini').click()
+    const tabs = new Set(ctx.pages())
+    await send(source, text)
+    await source.locator('#askem-2 .panel .confirmed').waitFor({ state: 'attached', timeout: 10000 })
+    // Most sites generate the title only after the first answer.
+    await source.evaluate((name) => (document.title = name), title)
+    const gemini = ctx
+      .pages()
+      .find((p) => !tabs.has(p) && p.url().startsWith('https://gemini.google.com/app/'))
+    assert.ok(gemini)
+    return { source, gemini }
+  }
+  const art = await create('https://chatgpt.com/', '生图 - ChatGPT', 'first group')
+  const song = await create('https://claude.ai/new', '关于一首歌 - Claude', 'second group')
+  const tab = song.gemini
+  const songURL = tab.url()
+  const artURL = art.gemini.url()
+  const title = tab.locator('#askem-2 .group-title')
+  await tab.bringToFront()
+  await action(tab, '投递和归档').click()
+  await check(async () => (await title.textContent()) === '关于一首歌', 'wrong title on recipient')
+  await tab.keyboard.press('Escape')
+  await tab.evaluate((next) => {
+    // Navigate inside the same document while waiting for an unsynced local follow-up.
+    const send = document.querySelector('form button[type=submit]')
+    const normal = send.onclick
+    send.onclick = () => {
+      send.onclick = normal
+      document.querySelector('[role=textbox]').textContent = ''
+      history.pushState({}, '', next)
+      document.querySelector('#chat').replaceChildren()
+    }
+  }, artURL)
+  await send(tab, 'pending before sidebar click')
+  await check(
+    async () => tab.url() === artURL && (await title.textContent()) === '生图',
+    'wrong group after navigation',
+  )
+  await check(async () => {
+    const { value } = await popup.evaluate(() => chrome.runtime.sendMessage({ type: 'logs' }))
+    return value.some((e) => e.event === 'source_failed' && e.reason === 'source_changed')
+  }, 'missing navigation diagnostic')
+  assert.equal(await tab.locator('#askem-2 .warn').count(), 0, 'stale error')
+  assert.equal(await tab.locator('#askem-2 .bar').getAttribute('data-state'), 'idle')
+  assert.equal((await sent(art.source)).length, 1)
+  assert.equal((await sent(song.source)).length, 1)
+  const panel = async () => {
+    const page = await ctx.newPage()
+    await page.goto(popup.url())
+    await page.locator('#recent-list li').first().waitFor({ timeout: 4500 })
+    return page
+  }
+  const first = await panel()
+  const items = first.locator('#recent-list li')
+  assert.equal(await items.count(), 3)
+  assert.deepEqual((await items.locator('.conversation').allTextContents()).slice(0, 2), [
+    '关于一首歌',
+    '生图',
+  ])
+  assert.equal(await items.first().locator('.destination').count(), 2)
+  assert.equal(
+    await first.locator('body').evaluate((e) => e.offsetHeight <= 600 && e.scrollWidth <= e.offsetWidth),
+    true,
+  )
+  const count = pages().length
+  await items.first().getByRole('button', { name: '打开 Claude' }).click()
+  await check(async () => !(await song.source.evaluate(() => document.hidden)), 'failed to focus original')
+  assert.equal(pages().length, count)
+  const second = await panel()
+  await second.locator('#recent-list li').first().getByRole('button', { name: '打开 Gemini' }).click()
+  await check(() => pages().some((p) => p.url() === songURL), 'missing reopened conversation')
+  assert.equal(pages().length, count + 1)
+  assert.equal(tab.url(), artURL)
+  assert.equal(art.gemini.url(), artURL)
+  const reopened = pages().find((p) => p.url() === songURL)
+  await reopened.locator('#askem-2 .group-title').waitFor({ state: 'attached', timeout: 5000 })
+  assert.equal((await sent(reopened)).length, 0, 'navigation must never submit')
+  await send(art.source, 'follow up only here')
+  await check(async () => {
+    const { value } = await popup.evaluate(() => chrome.runtime.sendMessage({ type: 'recent' }))
+    return value[0]?.title === '生图'
+  }, 'solo follow-up did not move group to top')
+  console.log(
+    'PASS group titles, sidebar switch during capture, recent order, focus and reopen by native URL',
+  )
+}
 async function extendedSites(worker) {
   const source = await ctx.newPage()
   await source.goto('https://claude.ai/new')
@@ -530,6 +621,7 @@ try {
   assert.equal(archive.size, 0)
   blocked = false
   await popup.reload()
+  await popup.locator('#recent-list [data-provider=gemini][data-status=unsent]').waitFor({ timeout: 4000 })
   await popup.locator('#flush').click()
   await check(
     async () => (await popup.locator('#state').textContent()) === '已配对',
@@ -716,6 +808,7 @@ try {
   assert.ok(steps.some((e) => e.event === 'turn_pending'))
   assert.ok(steps.some((e) => e.event === 'result' && e.outcome === 'confirmed'))
   await extendedSites(worker)
+  await recentConversations(popup)
   assert.deepEqual(errors, [])
   console.log('PASS MV3 simulated sites', queue)
 } catch (err) {

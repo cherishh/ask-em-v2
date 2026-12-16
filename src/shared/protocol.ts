@@ -1,6 +1,23 @@
 import type { Diagnostic } from './log'
 import type { Point, Position } from './placement'
-import type { FileRef, Group, Intent, Packet, Provider, Result, Settings, Thread, Turn } from './model'
+import type {
+  FileRef,
+  Group,
+  Intent,
+  Outcome,
+  Packet,
+  Provider,
+  Result,
+  Settings,
+  Thread,
+  Turn,
+} from './model'
+export type RecentGroup = {
+  id: string
+  title: string
+  at: number
+  sites: { provider: Provider; status?: Outcome | 'sending' }[]
+}
 export type SendCommand = { type: 'deliver'; provider: Provider; expected?: Thread; payload: Packet }
 export type Notification = { type: 'notice'; id: string; target: Provider; result: Result }
 export type Obstruction = { type: 'obstruction'; id: string; target: Provider; blocked: boolean }
@@ -15,6 +32,8 @@ export type Request =
   | { type: 'pin'; point: Point }
   | { type: 'pair'; key: string }
   | { type: 'switch'; thread: Thread; target: Provider; submitId?: string }
+  | { type: 'recent' }
+  | { type: 'openRecent'; group: string; target: Provider }
   | { type: 'diagnostic'; entry: Diagnostic }
   | { type: 'status' | 'flush' | 'logs' | 'clearLogs' }
 export type ArchiveStatus = { paired: boolean; pending: number; failure?: string }

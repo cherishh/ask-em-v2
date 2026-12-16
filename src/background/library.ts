@@ -35,12 +35,22 @@ export async function findGroup(thread: Thread, fetchMissing = true): Promise<Gr
     members[m.thread.provider] = m
     await store.put('members', m, await threadKey(m.thread))
   }
-  const group: Group = { id: member.group, members, last: providers.filter((p) => members[p]) }
+  const group: Group = {
+    id: member.group,
+    members,
+    last: providers.filter((p) => members[p]),
+    activeAt: Date.now(),
+  }
   await store.put('groups', group, group.id)
   void log({ event: 'archive_restore', provider: thread.provider, count: group.last.length })
   return group
 }
-export async function join(groupId: string, thread: Thread, turn: string, last?: Provider[]) {
+export async function join(
+  groupId: string,
+  thread: Thread,
+  turn: string,
+  submission?: { at: number; targets: Provider[] },
+) {
   const store = await db
   const key = await threadKey(thread)
   const tx = store.transaction(['members', 'groups'], 'readwrite')
@@ -54,7 +64,11 @@ export async function join(groupId: string, thread: Thread, turn: string, last?:
   }
   const member: Member = old ?? { group: groupId, thread, first: turn }
   group.members[thread.provider] = member
-  if (last) group.last = last
+  if (submission) {
+    group.primary ??= Object.values(group.members)[0]?.thread.provider
+    group.activeAt = submission.at
+    if (submission.targets.length) group.last = [thread.provider, ...submission.targets]
+  }
   await tx.objectStore('members').put(member, key)
   await tx.objectStore('groups').put(group, groupId)
   await tx.done

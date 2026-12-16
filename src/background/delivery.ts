@@ -18,11 +18,17 @@ import {
 } from '../shared/model'
 import type { SendCommand, Notification } from '../shared/protocol'
 
-async function existing(thread: Thread) {
+async function existing(thread: Thread, includeDiscarded = false) {
   const tabs = await chrome.tabs.query({ url: new URL(thread.url).origin + '/*' })
-  return tabs.find((tab) => tab.url && sameThread(identify(tab.url)?.thread, thread) && !tab.discarded)
+  return tabs.find(
+    (tab) =>
+      !tab.incognito &&
+      tab.url &&
+      sameThread(identify(tab.url)?.thread, thread) &&
+      (includeDiscarded || !tab.discarded),
+  )
 }
-async function focus(tab: chrome.tabs.Tab) {
+export async function focus(tab: chrome.tabs.Tab) {
   if (!tab.id) return
   await chrome.tabs.update(tab.id, { active: true })
   await chrome.windows.update(tab.windowId, { focused: true })
@@ -42,8 +48,13 @@ export async function switchTo(thread: Thread, target: Provider, sourceTab: numb
     // Never open a second tab for an in-flight send.
     if (!task?.result) return
   }
-  if (!dest) return
-  const tab = await existing(dest)
+  if (dest) await openThread(dest)
+}
+
+export async function openThread(dest: Thread) {
+  if (!sameThread(identify(dest.url)?.thread, dest)) throw Error('会话地址无效')
+  // Activating a discarded tab restores it instead of creating a duplicate.
+  const tab = await existing(dest, true)
   if (tab?.id) return focus(tab)
   await chrome.tabs.create({ url: dest.url })
 }
@@ -143,12 +154,8 @@ export async function submit(sourceTab: number, intent: Intent) {
   // A newly issued native conversation has no remote membership yet.
   const existingGroup = await findGroup(thread, !intent.newChat)
   if (!targets.length && !existingGroup) return
-  const group = await join(
-    existingGroup?.id ?? crypto.randomUUID(),
-    thread,
-    intent.turn,
-    targets.length ? [thread.provider, ...targets] : undefined,
-  )
+  const at = Date.now()
+  const group = await join(existingGroup?.id ?? crypto.randomUUID(), thread, intent.turn, { at, targets })
   void chrome.tabs
     .sendMessage(sourceTab, { type: 'linked', turn: intent.turn, url: thread.url })
     .catch(() => {})
@@ -158,7 +165,7 @@ export async function submit(sourceTab: number, intent: Intent) {
     intent.issue = message(e)
   }
   await record('groups/' + group.id + '/broadcasts/' + payload.id, {
-    at: Date.now(),
+    at,
     thread,
     turn: intent.turn,
     payload,

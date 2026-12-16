@@ -53,7 +53,16 @@ export type Part =
   | { type: 'code' | 'table' | 'math'; text: string; language?: string }
 export type Turn = { key: string; question: string; answer: string; parts: Part[]; busy: boolean }
 export type Member = { group: string; thread: Thread; first: string }
-export type Group = { id: string; members: Partial<Record<Provider, Member>>; last: Provider[] }
+export type Group = {
+  id: string
+  members: Partial<Record<Provider, Member>>
+  last: Provider[]
+  // Local navigation metadata. Existing groups and cloud restores may lack it.
+  activeAt?: number
+  primary?: Provider
+  title?: string
+  titleFrom?: Provider
+}
 export type Packet = { id: string; text: string; files: FileRef[] }
 export type Intent = {
   newChat: boolean

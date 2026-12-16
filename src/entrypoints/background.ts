@@ -4,6 +4,7 @@ import { defineBackground } from 'wxt/utils/define-background'
 import { db } from '../archive/store'
 import { archiveHealth, flush, pair, progress } from '../archive/cloud'
 import { findGroup, saveTurn } from '../background/library'
+import { openRecent, recent, refreshTitles, remember, watchTitles } from '../background/recent'
 import { finish, submit, switchTo } from '../background/delivery'
 import { stage, readChunk, cleanup } from '../background/files'
 import {
@@ -31,6 +32,8 @@ async function receive(req: Request, sender: chrome.runtime.MessageSender) {
   if (sender.id !== chrome.runtime.id) throw Error('未知来源')
   const trusted = sender.url?.startsWith(chrome.runtime.getURL(''))
   if (trusted) {
+    if (req.type === 'recent') return recent()
+    if (req.type === 'openRecent') return openRecent(req.group, req.target)
     if (req.type === 'settings') {
       await chrome.storage.local.set({ settings: req.settings })
       void log({ event: 'settings', enabled: req.settings.enabled, targets: req.settings.defaults })
@@ -56,15 +59,17 @@ async function receive(req: Request, sender: chrome.runtime.MessageSender) {
   }
   const tab = sender.tab?.id
   // MessageSender.url can be the document's original URL after history.pushState.
-  const raw = tab ? (await chrome.tabs.get(tab)).url : undefined
+  const current = tab ? await chrome.tabs.get(tab) : undefined
+  const raw = current?.url
   const page = raw && sender.url && new URL(raw).origin === new URL(sender.url).origin && identify(raw)
   if (!tab || !page || sender.frameId !== 0 || sender.tab?.incognito) throw Error('当前页面不支持')
   const prefs = await settings()
   if (req.type === 'context') {
-    const group =
+    let group =
       prefs.enabled && req.thread && sameThread(page.thread, req.thread)
         ? await findGroup(req.thread)
         : undefined
+    if (group && current) group = (await remember(current)) ?? group
     const { position } = await chrome.storage.local.get('position')
     return { settings: prefs, position, group, ...(await progress()) }
   }
@@ -116,6 +121,7 @@ async function maintain() {
     await chrome.storage.local.set({ position: sharedPosition(positions) })
   }
   await chrome.alarms.create('archive', { periodInMinutes: 1 })
+  await refreshTitles().catch(() => {})
   await recover()
 }
 async function recover() {
@@ -132,6 +138,7 @@ async function recover() {
   await flush()
 }
 export default defineBackground(() => {
+  watchTitles()
   archiveHealth.addEventListener('change', async () => {
     await refreshTabs({ type: 'archiveChanged', archive: await progress() })
   })

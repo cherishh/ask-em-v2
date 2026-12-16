@@ -1,6 +1,6 @@
 import { report } from './log'
 import { reasonCode } from '../shared/log'
-import { identify, norm, sameThread, type Group, type Provider } from '../shared/model'
+import { identify, norm, sameThread, type Group, type Provider, type Thread } from '../shared/model'
 import { ask } from '../shared/protocol'
 import { editorText, enabled, unsafePage, type Site } from '../providers/dom'
 import { newTurn, until } from './delivery'
@@ -15,7 +15,7 @@ export interface CaptureState {
 }
 export function listen(site: Site, state: CaptureState) {
   let files: File[] = []
-  let waiting = false
+  let active: { thread?: Thread; waiting: boolean } | undefined
   function remember(event: Event) {
     if (!event.isTrusted || !state.allowed() || unsafePage()) return
     const c = site.composer()
@@ -58,7 +58,7 @@ export function listen(site: Site, state: CaptureState) {
     true,
   )
   function capture(event: Event) {
-    if (!event.isTrusted || waiting || !state.allowed()) return
+    if (!event.isTrusted || active?.waiting || !state.allowed()) return
     if (event instanceof KeyboardEvent && event.key !== 'Enter') return
     const c = site.composer()
     const page = identify(location.href)
@@ -102,20 +102,33 @@ export function listen(site: Site, state: CaptureState) {
       files: c.attachments.length,
       existing: !!page.thread,
     })
-    waiting = true
+    const attempt = { thread: page.thread, waiting: true }
+    active = attempt
+    const onSource = () => {
+      const here = identify(location.href)
+      return (
+        active === attempt &&
+        !!here &&
+        !unsafePage() &&
+        (attempt.thread ? sameThread(here.thread, attempt.thread) : !here.thread)
+      )
+    }
     void (async () => {
       try {
         const { thread, turn } = await until(
           () => {
+            if (active !== attempt) throw Error('已离开原会话')
             const current = identify(location.href)
             if (!current?.thread || current.provider !== page.provider || unsafePage()) return
-            if (page.thread && !sameThread(current.thread, page.thread)) throw Error('已离开原会话')
+            attempt.thread ??= current.thread
+            if (!sameThread(current.thread, attempt.thread)) throw Error('已离开原会话')
             const turn = newTurn(site.turns(), prior, text, c.attachments.length)
             if (turn) return { thread: current.thread, turn }
           },
           () => (site.hasPendingTurn?.() ? 120000 : 35000),
           '未确认原页提交，未同发',
         )
+        if (!onSource()) throw Error('已离开原会话')
         files = []
         report({
           event: 'source_confirmed',
@@ -125,7 +138,7 @@ export function listen(site: Site, state: CaptureState) {
           reason: issue ? reasonCode(issue) : undefined,
         })
         state.start(id, targets, !!selected.length)
-        waiting = false
+        attempt.waiting = false
         const payload = {
           id,
           text,
@@ -134,22 +147,27 @@ export function listen(site: Site, state: CaptureState) {
             return []
           }),
         }
-        if (!sameThread(identify(location.href)?.thread, thread) || unsafePage()) throw Error('已离开原会话')
+        if (unsafePage() || !sameThread(identify(location.href)?.thread, thread)) throw Error('已离开原会话')
         const result = await ask<{ group: Group; issue?: string } | undefined>({
           type: 'submit',
           intent: { newChat: !page.thread, thread, turn: turn.key, targets, payload, issue },
         })
-        if (sameThread(identify(location.href)?.thread, thread)) state.update(result?.group, result?.issue)
+        if (onSource()) state.update(result?.group, result?.issue)
       } catch (e) {
         report({ event: 'source_failed', trace: id, ms: Date.now() - started, reason: reasonCode(e) })
-        waiting = false
-        state.update(undefined, e instanceof Error ? e.message : '未确认提交')
+        if (onSource()) state.update(undefined, e instanceof Error ? e.message : '未确认提交')
+      } finally {
+        if (active === attempt) active = undefined
       }
     })()
   }
   document.addEventListener('keydown', capture, true)
   document.addEventListener('click', capture, true)
-  return () => {
+  return (next?: Thread) => {
     files = []
+    // A first send assigns the blank editor its native thread. All other
+    // navigations retire the old UI callback, including a later trip back.
+    if (active && next && !active.thread) active.thread = next
+    else if (!sameThread(active?.thread, next)) active = undefined
   }
 }
