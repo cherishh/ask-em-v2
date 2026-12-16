@@ -1,4 +1,23 @@
-import { overlaps, spots, type Box, type Spot } from '../shared/placement'
+import {
+  overlaps,
+  relativePoint,
+  spots,
+  type Box,
+  type Point,
+  type Position,
+  type Spot,
+} from '../shared/placement'
+import { dragBar } from './drag'
+
+function viewport(): Box {
+  const v = window.visualViewport
+  return {
+    left: v?.offsetLeft ?? 0,
+    top: v?.offsetTop ?? 0,
+    width: v?.width ?? innerWidth,
+    height: v?.height ?? innerHeight,
+  }
+}
 
 const control =
   'button,a[href],input,select,textarea,summary,video,audio,iframe,[role="button"],[role="tab"],[role="switch"],[role="menu"],[role="textbox"],[role="dialog"],[contenteditable=true],[tabindex="0"]'
@@ -31,8 +50,12 @@ export function placeBar(
   bar: HTMLElement,
   panel: HTMLElement,
   onMove: (spot: Spot, avoided: boolean, compact: boolean) => void,
+  pin: (point: Point) => void,
+  close: () => void,
 ) {
   let anchor: HTMLElement | undefined
+  let position: Position = { mode: 'auto' }
+  let dragging: Point | undefined
   let frame = 0,
     last = '',
     lastScan = 0,
@@ -41,6 +64,9 @@ export function placeBar(
   const { signal } = listeners
   const resize = new ResizeObserver(() => schedule())
   resize.observe(bar)
+  function dropPoint({ x, y }: Point, screen = viewport()) {
+    return relativePoint({ left: x, top: y, width: bar.offsetWidth, height: bar.offsetHeight }, screen)
+  }
   function schedule() {
     if (!frame)
       frame = requestAnimationFrame(() => {
@@ -49,21 +75,25 @@ export function placeBar(
       })
   }
   function layout(force = false) {
-    const v = window.visualViewport
-    const screen = {
-      left: v?.offsetLeft ?? 0,
-      top: v?.offsetTop ?? 0,
-      width: v?.width ?? innerWidth,
-      height: v?.height ?? innerHeight,
-    }
+    const screen = viewport()
     const a = anchor?.getBoundingClientRect()
     if (!anchor?.isConnected || !a?.width || !a.height || !overlaps(screen, a)) {
       host.hidden = true
-      panel.hidden = true
+      if (!panel.hidden) close()
       last = ''
       return
     }
     host.hidden = false
+    if (dragging) {
+      const size = { width: bar.offsetWidth, height: bar.offsetHeight }
+      const point = dropPoint(dragging, screen)
+      const [pos] = spots(a, size, screen, { mode: 'custom', point })
+      if (pos) {
+        host.style.left = pos.left + 'px'
+        host.style.top = pos.top + 'px'
+      }
+      return
+    }
     const key = [
       a.x,
       a.y,
@@ -89,8 +119,8 @@ export function placeBar(
     for (const compact of [false, true]) {
       host.toggleAttribute('data-compact', compact)
       const size = { width: bar.offsetWidth, height: bar.offsetHeight }
-      for (const r of spots(a, size, screen)) {
-        if (r.slot === 'bottom-right' || !obstructed(host, r)) {
+      for (const r of spots(a, size, screen, position)) {
+        if (position.mode !== 'auto' || r.slot === 'bottom-right' || !obstructed(host, r)) {
           chosen = r
           break
         }
@@ -106,6 +136,9 @@ export function placeBar(
     }
     last = key
     host.dataset.slot = pos.slot
+    const above = pos.top - screen.top - 18,
+      below = screen.top + screen.height - pos.top - pos.height - 18
+    host.toggleAttribute('data-tip-below', pos.slot === 'below' ? below >= 26 : above < 26 && below > above)
     host.style.left = pos.left + 'px'
     host.style.top = pos.top + 'px'
     const compact = host.hasAttribute('data-compact')
@@ -115,8 +148,6 @@ export function placeBar(
       onMove(pos, avoided, compact)
     }
     if (!panel.hidden) {
-      const above = pos.top - screen.top - 18,
-        below = screen.top + screen.height - pos.top - pos.height - 18
       // Keep the popover away from the editor whenever the opposite side fits.
       const up =
         pos.slot === 'above' && above >= panel.scrollHeight
@@ -137,6 +168,29 @@ export function placeBar(
       panel.style.left = x - pos.left + 'px'
     }
   }
+  dragBar(
+    bar,
+    signal,
+    (next) => {
+      if (!dragging) {
+        close()
+        host.setAttribute('data-dragging', '')
+      }
+      dragging = next
+      schedule()
+    },
+    (save) => {
+      const lastPoint = dragging
+      dragging = undefined
+      host.removeAttribute('data-dragging')
+      if (save && lastPoint && !host.hidden) {
+        const point = dropPoint(lastPoint)
+        position = { mode: 'custom', point }
+        pin(point)
+      }
+      layout(true)
+    },
+  )
   window.addEventListener('resize', schedule, { signal })
   document.addEventListener('scroll', schedule, { capture: true, passive: true, signal })
   window.visualViewport?.addEventListener('resize', schedule, { signal })
@@ -151,7 +205,8 @@ export function placeBar(
       }
       layout()
     },
-    update() {
+    update(next: Position = position) {
+      position = next
       layout(true)
     },
     remove() {

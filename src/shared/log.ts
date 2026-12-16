@@ -15,6 +15,8 @@ const events = [
   'dispatch',
   'target_connected',
   'editor_wait',
+  'modal_wait',
+  'modal_cleared',
   'editor_found',
   'upload_started',
   'submit_click',
@@ -30,6 +32,7 @@ const events = [
 ] as const
 export type LogEvent = (typeof events)[number]
 const reasons = {
+  modal: '目标页弹窗',
   draft: '目标已有草稿',
   model_unavailable: '未确认模型已就绪',
   draft_retained: '发送后原文仍在输入框',

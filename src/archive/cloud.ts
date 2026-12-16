@@ -46,6 +46,7 @@ export async function record(path: string, value: object) {
 }
 let active: Promise<void> | undefined
 let again = false
+export const archiveHealth = new EventTarget()
 export function flush(force = false): Promise<void> {
   if (active) {
     again = true
@@ -67,7 +68,8 @@ async function drain(force: boolean) {
   const keys = await store.getAllKeys('outbox')
   const started = Date.now()
   let count = 0,
-    failed = 0
+    failed = 0,
+    recovered = false
   for (const path of keys) {
     const write = await store.get('outbox', path)
     if (!write || (!force && write.retry > Date.now())) continue
@@ -75,6 +77,7 @@ async function drain(force: boolean) {
       const response = await http(path, token, write)
       if (!response.ok) throw Error('HTTP ' + response.status)
       await store.delete('outbox', path)
+      if (write.error) recovered = true
       count++
     } catch (e) {
       write.error = message(e).startsWith('HTTP') ? message(e) : '网络不可用'
@@ -91,6 +94,7 @@ async function drain(force: boolean) {
     }
   }
   if (count || failed) void log({ event: 'archive_write', count, failed, ms: Date.now() - started })
+  if (failed || recovered) archiveHealth.dispatchEvent(new Event('change'))
 }
 export async function progress() {
   const store = await db

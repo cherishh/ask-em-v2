@@ -41,6 +41,7 @@ export function pasteFiles(ed: HTMLElement, files: File[]) {
   )
 }
 export function editorText(e: HTMLElement) {
+  if (e instanceof HTMLTextAreaElement) return e.value
   // Adjacent ProseMirror paragraphs are separate user lines, not blank paragraphs.
   if (e.children.length && Array.from(e.childNodes).every((n) => n.nodeName === 'P')) {
     return Array.from(e.children, (p) => (p as HTMLElement).innerText.replace(/^\n$/, '')).join('\n')
@@ -98,12 +99,15 @@ export interface Composer {
   button?: HTMLElement
   attachments: string[]
   uploading: boolean
+  busy?: boolean
 }
 export interface Site {
   composer: () => Composer | undefined
+  obstructed?: () => boolean
   // A cold tab can display an editable shell before its model is initialized.
   canStartChat?: (c: Composer) => boolean
   hasPendingTurn?: () => boolean
+  externalFileInput?: (input: HTMLInputElement) => boolean
   canUpload: (c: Composer) => boolean
   upload: (c: Composer, files: File[]) => void
   turns: () => Turn[]
@@ -139,7 +143,8 @@ export function unsafePage() {
 }
 export function blockedComposer(c: Composer) {
   return (
-    !c.ed.isContentEditable ||
+    !!c.busy ||
+    (c.ed instanceof HTMLTextAreaElement ? c.ed.disabled || c.ed.readOnly : !c.ed.isContentEditable) ||
     !!c.ed.closest('[inert],[aria-disabled=true]') ||
     elements(
       'button[aria-label*="stop" i],button[aria-label*="停止"],[data-testid="stop-button"]',

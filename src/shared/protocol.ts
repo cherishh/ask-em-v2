@@ -1,24 +1,31 @@
 import type { Diagnostic } from './log'
+import type { Point, Position } from './placement'
 import type { FileRef, Group, Intent, Packet, Provider, Result, Settings, Thread, Turn } from './model'
 export type SendCommand = { type: 'deliver'; provider: Provider; expected?: Thread; payload: Packet }
 export type Notification = { type: 'notice'; id: string; target: Provider; result: Result }
+export type Obstruction = { type: 'obstruction'; id: string; target: Provider; blocked: boolean }
 export type Request =
+  | Obstruction
   | { type: 'context'; thread?: Thread }
   | { type: 'stage'; id: string; sha: string; offset: number; bytes: string }
   | { type: 'read'; id: string; sha: string; offset: number }
   | { type: 'submit'; intent: Intent }
   | { type: 'observed'; thread: Thread; turn: Turn; source: 'page' | 'network' }
   | { type: 'settings'; settings: Settings }
+  | { type: 'pin'; point: Point }
   | { type: 'pair'; key: string }
   | { type: 'switch'; thread: Thread; target: Provider; submitId?: string }
   | { type: 'diagnostic'; entry: Diagnostic }
   | { type: 'status' | 'flush' | 'logs' | 'clearLogs' }
-export type Status = {
+export type ArchiveStatus = { paired: boolean; pending: number; failure?: string }
+export type Refresh =
+  | { type: 'linked' }
+  | { type: 'archiveChanged'; archive: ArchiveStatus }
+  | { type: 'positionChanged'; position: Position }
+export type Status = ArchiveStatus & {
   settings: Settings
+  position?: Position
   logCount?: number
-  paired: boolean
-  pending: number
-  failure?: string
   group?: Group
   results?: Partial<Record<Provider, Result>>
 }

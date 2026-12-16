@@ -1,0 +1,183 @@
+<!doctype html>
+<meta charset="utf-8" />
+<style>
+  body {
+    margin: 60px auto;
+    width: 600px;
+  }
+  #chat {
+    min-height: 190px;
+  }
+  #card {
+    padding: 10px;
+    border: 1px solid #ddd;
+  }
+  [role='textbox'] {
+    display: block;
+    width: 100%;
+    min-height: 44px;
+  }
+  #overlay {
+    position: fixed;
+    inset: 0;
+    background: white;
+    z-index: 9999;
+  }
+</style>
+<div class="simplebar-content-wrapper"><div id="chat"></div></div>
+<div id="card">
+  <div id="files"></div>
+  <div id="tools">
+    <input type="file" multiple hidden />
+    <button>Send</button>
+  </div>
+</div>
+<script>
+  const deep = location.hostname === 'chat.deepseek.com'
+  const card = document.querySelector('#card')
+  const chat = document.querySelector('#chat')
+  const tools = document.querySelector('#tools')
+  const files = document.querySelector('#files')
+  const input = tools.querySelector('input')
+  const b = tools.querySelector('button')
+  const ed = document.createElement(deep ? 'textarea' : 'div')
+  ed.setAttribute('role', 'textbox')
+  tools.prepend(ed)
+  if (deep) {
+    ed.name = 'search'
+    ed.className = 'ds-scroll-area'
+    b.setAttribute('role', 'button')
+    b.className = 'ds-button--primary ds-button--circle'
+    b.setAttribute('aria-label', 'Send')
+    chat.className = 'ds-virtual-list--printable'
+  } else {
+    chat.dataset.chatMessageList = 'true'
+    // The real task can be mounted with textContent present and innerText empty.
+    chat.style.visibility = 'hidden'
+    input.accept = ''
+    input.style.display = 'none'
+    document.body.append(input)
+    card.className = 'group/chat-input'
+    tools.className = 'chat-input-editor'
+    ed.className = 'tiptap'
+    ed.contentEditable = 'true'
+    b.className = 'accent-send-button'
+    const dialog = document.createElement('div')
+    dialog.id = 'overlay'
+    dialog.setAttribute('role', 'dialog')
+    dialog.innerHTML = '<button>Dismiss</button>'
+    dialog.firstChild.onclick = () => dialog.remove()
+    document.body.append(dialog)
+  }
+  window.sent = []
+  const value = () => (deep ? ed.value : ed.innerText)
+  let refs = []
+  const update = () => {
+    b.disabled = !(value().trim() || refs.length)
+    if (deep) b.classList.toggle('ds-button--disabled', b.disabled)
+  }
+  ed.oninput = update
+  ed.onkeydown = (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault()
+      b.click()
+    }
+  }
+  function receive(list) {
+    for (const file of list) {
+      const item = document.createElement('div')
+      item.className = deep ? 'ds-animated-size-item' : 'group/attach'
+      const name = deep ? file.name : 'pasted_file_aV7xeA_' + file.name
+      if (file.type.startsWith('image/')) {
+        const img = document.createElement('img')
+        img.alt = name
+        item.append(img)
+      } else item.innerText = name + '\nPDF'
+      files.append(item)
+      refs.push(file)
+    }
+    update()
+  }
+  input.onchange = () => {
+    receive(input.files)
+    input.value = ''
+  }
+  ed.onpaste = (e) => {
+    if (!deep && e.clipboardData.files.length) {
+      e.preventDefault()
+      receive(e.clipboardData.files)
+    }
+  }
+  let measured = false
+  function render() {
+    if (!measured) return
+    chat.replaceChildren()
+    for (const { q, id } of window.sent) {
+      const safe = q.replaceAll('&', '&amp;').replaceAll('<', '&lt;')
+      chat.insertAdjacentHTML(
+        'beforeend',
+        deep
+          ? '<div data-virtual-list-item-key="-' +
+              id +
+              '"><div class="ds-message"><div class="ds-collapsible-text">' +
+              safe +
+              '</div></div></div><div data-virtual-list-item-key="' +
+              id +
+              '"><div class="ds-message"><div class="ds-think-content">Exclude reasoning</div><div class="ds-assistant-message-main-content">Answer</div></div></div>'
+          : '<div data-turn-id="turn-' +
+              id +
+              '"><div data-event-id="' +
+              id +
+              '"><div data-chat-question-bubble="true"><span class="limited-markdown-content">' +
+              safe +
+              '</span></div></div><div data-event-id="reply-' +
+              id +
+              '"><div class="manus-markdown chat-message-body">Answer</div></div><button>Rate</button></div>',
+      )
+    }
+  }
+  b.onclick = async () => {
+    if (b.disabled) return
+    const record = { q: value().trim(), id: 2 * (sent.length + 1), names: refs.map((f) => f.name) }
+    sent.push(record)
+    const uploaded = refs
+    refs = []
+    files.replaceChildren()
+    if (deep) ed.value = ''
+    else ed.innerText = ''
+    update()
+    if (sent.length === 1) {
+      history.pushState({}, '', (deep ? '/a/chat/s/' : '/app/') + crypto.randomUUID())
+      if (deep) {
+        // A background list gets no initial resize from the rendering loop.
+        const observer = new ResizeObserver((entries) => {
+          if (entries[0].contentRect.height && !measured) {
+            measured = true
+            render()
+          }
+        })
+        observer.observe(chat)
+      } else {
+        const scroller = chat.parentElement
+        let height = 0
+        const observer = new ResizeObserver(([entry]) => {
+          height = entry.contentRect.height
+          if (!document.hidden && height && !measured) {
+            measured = true
+            render()
+          }
+        })
+        observer.observe(scroller)
+        scroller.addEventListener('scroll', () => {
+          if (height && !measured) {
+            measured = true
+            render()
+          }
+        })
+      }
+    }
+    render()
+    record.sizes = await Promise.all(uploaded.map(async (f) => (await f.arrayBuffer()).byteLength))
+  }
+  update()
+</script>

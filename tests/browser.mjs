@@ -85,6 +85,10 @@ let simulateColdGemini = false
 const server = createServer({ key: readFileSync('tmp/e2e-files/local.key'), cert }, (req, res) => {
   if (req.headers.host?.includes('workers.dev')) return cloud(req, res)
   res.setHeader('Content-Type', 'text/html; charset=utf-8')
+  if (req.headers.host === 'chat.deepseek.com' || req.headers.host === 'manus.im') {
+    res.end(readFileSync('tests/extended.html', 'utf8'))
+    return
+  }
   const fixture = readFileSync('tests/site.html', 'utf8')
   res.end(
     simulateColdGemini && req.headers.host === 'gemini.google.com'
@@ -121,6 +125,115 @@ const pages = () => ctx.pages().filter((p) => p.url().startsWith('https://'))
 
 const sent = (p) => p.evaluate(() => window.sent)
 const button = (p, provider) => p.locator('#askem-2 [data-provider=' + provider + ']')
+const action = (p, name) => p.locator('#askem-2').getByRole('button', { name, exact: true })
+async function positionControls(popup) {
+  const p = await ctx.newPage()
+  await p.goto('https://gemini.google.com/app')
+  const bar = p.locator('#askem-2 .bar')
+  const more = bar.locator('.more')
+  const slot = () => p.locator('#askem-2').getAttribute('data-slot')
+  const position = popup.locator('#position')
+  const pick = async (mode, expected = mode) => {
+    await position.selectOption(mode)
+    await check(async () => (await slot()) === expected, 'popup did not apply ' + mode, 3500)
+  }
+  await more.waitFor({ timeout: 5000 })
+  assert.equal(await bar.getAttribute('data-state'), 'idle')
+  assert.equal(await more.locator('svg circle').count(), 3)
+  assert.equal(await popup.locator('#sites').count(), 0)
+  assert.equal(await position.inputValue(), 'auto')
+  await pick('above')
+  await pick('below')
+  await pick('bottom-right')
+  await more.click()
+  const panel = p.locator('#askem-2 .panel')
+  const box = await panel.boundingBox()
+  assert.ok(box.x + box.width <= p.viewportSize().width && box.y + box.height < (await bar.boundingBox()).y)
+  await p.keyboard.press('Escape')
+  await pick('top-left')
+  const peers = []
+  for (const url of ['https://chatgpt.com/', 'https://claude.ai/new']) {
+    const peer = await ctx.newPage()
+    peers.push(peer)
+    await peer.goto(url)
+    await peer.locator('#askem-2[data-slot="top-left"]').waitFor({ timeout: 4000 })
+  }
+  await p.bringToFront()
+  const drag = async (handle, dx, dy, cancel = false) => {
+    const r = await handle.boundingBox()
+    const x = r.x + r.width / 2,
+      y = r.y + r.height / 2
+    await p.mouse.move(x, y)
+    await p.mouse.down()
+    await p.mouse.move(x + dx, y + dy, { steps: 5 })
+    if (cancel) await p.keyboard.press('Escape')
+    await p.mouse.up()
+  }
+  await drag(more, 180, 120)
+  await check(async () => (await position.inputValue()) === 'custom', 'custom drag not saved', 4000)
+  assert.equal(await panel.isVisible(), false)
+  const moved = await bar.boundingBox()
+  assert.ok(Math.abs(moved.x - 190) < 1 && Math.abs(moved.y - 130) < 1)
+  for (const peer of peers) {
+    await peer.locator('#askem-2[data-slot="custom"]').waitFor({ timeout: 4000 })
+    assert.deepEqual(await peer.locator('#askem-2 .bar').boundingBox(), moved)
+  }
+  await drag(button(p, 'chatgpt'), 150, 90, true)
+  assert.deepEqual(await bar.boundingBox(), moved)
+  assert.equal(await button(p, 'chatgpt').getAttribute('aria-pressed'), 'false')
+  await p.reload()
+  await more.waitFor({ timeout: 4000 })
+  assert.deepEqual(await bar.boundingBox(), moved)
+  await popup.reload()
+  await check(async () => (await position.inputValue()) === 'custom', 'popup lost shared position')
+  await pick('auto', 'below')
+  for (const peer of peers) {
+    await peer.locator('#askem-2[data-slot="below"]').waitFor({ timeout: 4000 })
+    await peer.close()
+  }
+  await pick('custom')
+  assert.deepEqual(await bar.boundingBox(), moved)
+  const original = p.viewportSize()
+  await p.setViewportSize({ width: 410, height: 465 })
+  await check(async () => (await bar.boundingBox()).x < 100, 'custom position did not scale')
+  await p.setViewportSize(original)
+  await pick('auto', 'below')
+  await p.close()
+  console.log('PASS shared three-site positioning, drag, cancel, reload, resize and reset')
+}
+async function iconBar(p) {
+  const bar = p.locator('#askem-2 .bar')
+  const width = async () => (await bar.boundingBox()).width
+  const initial = await width()
+  assert.ok(initial <= 210)
+  assert.equal(await bar.textContent(), '')
+  assert.equal(await bar.getByRole('button').count(), 6)
+  assert.equal(await bar.locator('.logo').count(), 4)
+  assert.ok((await bar.locator('.more').boundingBox()).x > (await bar.locator('.quick').boundingBox()).x)
+  assert.equal(await bar.getByRole('button', { pressed: true }).count(), 0)
+  assert.equal(await bar.getAttribute('aria-label'), '仅当前页')
+  const gpt = action(p, 'ChatGPT')
+  assert.equal(await gpt.getAttribute('aria-description'), '同发给 ChatGPT · 新对话')
+  await gpt.focus()
+  await p.keyboard.press('Space')
+  assert.equal(await gpt.getAttribute('aria-pressed'), 'true')
+  assert.equal(await gpt.locator('svg').count(), 1)
+  assert.equal(await gpt.locator('.logo').evaluate((e) => getComputedStyle(e).opacity), '1')
+  assert.equal(await gpt.evaluate((e) => e === e.getRootNode().activeElement), true)
+  assert.equal(await width(), initial)
+  await action(p, '仅当前页').click()
+  assert.ok(await p.locator('[role=textbox]').evaluate((e) => e === document.activeElement))
+  await action(p, '全选').click()
+  assert.equal(await bar.getByRole('button', { pressed: true }).count(), 4)
+  assert.equal(await width(), initial)
+  await action(p, '投递和归档').click()
+  assert.equal(await p.locator('#askem-2 .panel .recipients .logo').count(), 5)
+  await p.keyboard.press('Escape')
+  assert.equal(await p.locator('#askem-2 .panel').isVisible(), false)
+  await action(p, '仅当前页').click()
+  assert.equal(await bar.getByRole('button', { pressed: true }).count(), 0)
+  console.log('PASS fixed-width icon controls, keyboard focus, select all, clear, recipient summary')
+}
 async function check(test, reason, timeout = 12000) {
   const end = Date.now() + timeout
   do {
@@ -142,6 +255,82 @@ async function send(p, text, files = false) {
   }
   await ed.fill(text)
   await ed.press('Enter')
+}
+async function extendedSites(worker) {
+  const source = await ctx.newPage()
+  await source.goto('https://claude.ai/new')
+  await button(source, 'deepseek').click()
+  await button(source, 'manus').click()
+  const previous = new Set(ctx.pages())
+  const target = (host) =>
+    ctx.pages().find((p) => !previous.has(p) && p.url().startsWith('https://' + host + '/'))
+  await worker.evaluate(() => {
+    globalThis.switches = []
+  })
+  await send(source, 'two destinations', true)
+  await check(() => target('chat.deepseek.com') && target('manus.im'), 'missing targets')
+  const deep = target('chat.deepseek.com'),
+    manus = target('manus.im')
+  const warning = source.locator('#askem-2 [data-provider=manus][data-issue=waiting]')
+  await warning.waitFor({ timeout: 6000 })
+  assert.equal(await warning.getAttribute('aria-description'), 'Manus · 等待关闭弹窗')
+  await check(async () => (await sent(deep)).length === 1, 'sibling blocked')
+  assert.equal((await sent(manus)).length, 0)
+  assert.equal(await manus.locator('.tiptap').innerText(), '')
+  assert.equal(await manus.locator('#files > *').count(), 0)
+  await action(source, '投递和归档').click()
+  assert.equal(await action(source, '切换到 Manus').textContent(), '等待关闭弹窗')
+  await source.keyboard.press('Escape')
+  await manus.evaluate(() => document.querySelector('#overlay').remove())
+  const confirmed = source.locator('#askem-2 .bar[data-state=success]')
+  await confirmed.waitFor({ timeout: 10000 })
+  for (const p of [deep, manus]) {
+    const entries = await sent(p)
+    assert.equal(entries.length, 1)
+    assert.deepEqual(entries[0].sizes, [400000, 8])
+  }
+  assert.deepEqual(await worker.evaluate(() => globalThis.switches), [])
+  const replies = (q) =>
+    [...archive]
+      .filter(([k]) => k.includes('/messages/'))
+      .map(([, v]) => JSON.parse(v))
+      .filter((m) => m.turn.question === q && m.turn.answer === 'Answer')
+  await check(() => replies('two destinations').length === 3, 'missing new site answers')
+  assert.equal(new Set(replies('two destinations').map((m) => m.group)).size, 1)
+  // A full-screen overlay with no ARIA role must also block a follow-up.
+  await manus.evaluate(() => {
+    const overlay = document.createElement('div')
+    overlay.id = 'overlay'
+    overlay.innerHTML = '<button>Dismiss</button>'
+    overlay.firstChild.onclick = () => overlay.remove()
+    document.body.append(overlay)
+  })
+  await deep.bringToFront()
+  await button(deep, 'manus').click()
+  await send(deep, 'from DeepSeek', true)
+  await deep.locator('#askem-2 [data-provider=manus][data-issue=waiting]').waitFor({ timeout: 6000 })
+  assert.equal((await sent(manus)).length, 1)
+  await action(deep, '投递和归档').click()
+  await action(deep, '切换到 Manus').click()
+  await check(async () => !(await manus.evaluate(() => document.hidden)), 'cannot reach blocked tab')
+  await manus.locator('#overlay button').click()
+  await check(async () => (await sent(manus)).length === 2, 'manual dismissal failed')
+  await check(() => replies('from DeepSeek').length === 2, 'DeepSeek source not archived')
+  await button(manus, 'deepseek').click()
+  await send(manus, 'from Manus', true)
+  await check(() => replies('from Manus').length === 2, 'Manus source not archived')
+  for (const p of [deep, manus]) {
+    const entries = await sent(p)
+    assert.deepEqual(
+      entries.map((e) => e.q),
+      ['two destinations', 'from DeepSeek', 'from Manus'],
+    )
+    for (const record of entries) assert.deepEqual(record.sizes, [400000, 8])
+  }
+  assert.equal(ctx.pages().filter((p) => !previous.has(p)).length, 2)
+  console.log(
+    'PASS background DeepSeek and Manus, modal waiting and recovery, reverse follow-ups, two attachments, archive',
+  )
 }
 async function coldGemini(worker) {
   simulateColdGemini = true
@@ -179,7 +368,7 @@ async function coldGemini(worker) {
       (await chrome.tabs.query({ url: 'https://gemini.google.com/app' })).some((tab) => !tab.active),
     ),
   )
-  const status = () => claude.locator('#askem-2 .panel .row').filter({ hasText: 'Gemini' }).textContent()
+  const status = () => claude.locator('#askem-2 .panel [aria-label="切换到 Gemini"]').textContent()
   assert.ok(!(await status()).includes('原页已出现'))
   if (process.env.ASKEM_SLOW_TEST) {
     // Let the original 45 s confirmation limit expire while Gemini is pending.
@@ -189,6 +378,10 @@ async function coldGemini(worker) {
   }
   await target.evaluate(() => window.acknowledge())
   await check(async () => (await status()).includes('原页已出现'), 'late Gemini turn not confirmed', 5000)
+  assert.equal(await claude.locator('#askem-2 .bar').textContent(), '')
+  await claude.locator('#askem-2 .bar[data-state="success"]').waitFor({ timeout: 2000 })
+  assert.equal(await claude.locator('#askem-2 .bar [data-issue]').count(), 0)
+  await claude.locator('#askem-2 .bar[data-state="idle"]').waitFor({ timeout: 4000 })
   const records = (kind) =>
     [...archive].filter(([k]) => k.includes('/' + kind + '/')).map(([, v]) => JSON.parse(v))
   const answers = () =>
@@ -229,6 +422,15 @@ try {
     buffer: Buffer.from(JSON.stringify({ ARCHIVE_KEY: credential })),
   })
   await popup.getByText('已配对').waitFor({ timeout: 9000 })
+  const choices = popup.locator('#choices')
+  assert.equal(await choices.textContent(), '')
+  assert.equal(await choices.getByRole('button').count(), 5)
+  const defaultClaude = choices.getByRole('button', { name: 'Claude' })
+  await defaultClaude.click()
+  assert.equal(await defaultClaude.getAttribute('aria-pressed'), 'true')
+  await defaultClaude.click()
+  assert.equal(await defaultClaude.getAttribute('aria-pressed'), 'false')
+  await positionControls(popup)
   const solo = await ctx.newPage()
   await solo.goto('https://chatgpt.com/')
   await button(solo, 'claude').waitFor()
@@ -237,11 +439,25 @@ try {
   const source = await ctx.newPage()
   await source.goto('https://claude.ai/new')
   await button(source, 'chatgpt').waitFor({ timeout: 5000 })
+  await iconBar(source)
   await button(source, 'chatgpt').click()
   await button(source, 'gemini').click()
   await send(source, 'first question', true)
   await check(() => pages().length === 3, 'targets did not open')
-  await source.getByText('查看 Gemini ↗', { exact: true }).click({ timeout: 14000 })
+  await source.locator('#askem-2 .bar[data-state="sending"]').waitFor({ timeout: 5000 })
+  const animation = () =>
+    source.locator('#askem-2 .rim').evaluate((e) => getComputedStyle(e, '::before').animationName)
+  assert.equal(await animation(), 'trace-edge')
+  assert.equal(await source.locator('#askem-2 .more svg circle').count(), 3)
+  await source.emulateMedia({ reducedMotion: 'reduce' })
+  await check(async () => (await animation()) === 'none', 'reduced motion ignored')
+  await source.emulateMedia({ reducedMotion: 'no-preference' })
+  await source
+    .locator('#askem-2 .bar[data-state="waiting"] [data-provider=gemini][data-issue=waiting]')
+    .waitFor({ timeout: 14000 })
+  assert.equal(await source.locator('#askem-2 .bar [data-issue]').count(), 1)
+  await source.locator('#askem-2 .more[aria-description="查看 Gemini 进度"]').click({ timeout: 14000 })
+  await action(source, '切换到 Gemini').click()
   await check(
     async () => (await Promise.all(pages().map(sent))).every((x) => x?.[0]?.sizes),
     'delivery timeout',
@@ -265,7 +481,10 @@ try {
   assert.equal(pages().length, 3)
   assert.equal((await sent(g)).length, 3)
   await m.bringToFront()
-  await m.getByText('上次组合', { exact: true }).click()
+  const lastTip = await action(m, '上次组合').getAttribute('aria-description')
+  assert.match(lastTip, /ChatGPT/)
+  assert.match(lastTip, /Claude/)
+  await action(m, '上次组合').click()
   await send(m, 'reverse via Gemini')
   await check(async () => (await sent(source)).length === 3 && (await sent(g)).length === 4, 'reverse failed')
   await wait(800)
@@ -275,8 +494,17 @@ try {
   await send(source, 'leave draft intact')
   await wait(3000)
   assert.equal(await m.locator('[role=textbox]').innerText(), 'draft')
+  assert.equal(await source.locator('#askem-2 .more').getAttribute('aria-description'), '请检查投递')
+  assert.equal(await source.locator('#askem-2 .panel .status.unsent').textContent(), '未发送')
   assert.equal((await sent(m)).length, 3)
   assert.equal(await source.locator('#chat button').count(), 0)
+  await source
+    .locator('#askem-2 .bar[data-state="error"] [data-provider=gemini][data-issue=error]')
+    .waitFor({ timeout: 3000 })
+  await g
+    .locator('#askem-2 .bar[data-state=error] .more[aria-description="归档失败，等待重试"]')
+    .waitFor({ timeout: 4000 })
+  assert.equal(await g.locator('#askem-2 .bar [data-issue]').count(), 0)
   const queue = await worker.evaluate(async () => {
     const db = await new Promise((resolve) => {
       const req = indexedDB.open('askem-2')
@@ -308,6 +536,7 @@ try {
     'retry did not finish',
     18000,
   )
+  await g.locator('#askem-2 .bar[data-state="idle"]').waitFor({ timeout: 5000 })
   assert.equal([...archive.keys()].filter((k) => k.startsWith('assets/')).length, 2)
   const messages = [...archive].filter(([k]) => k.includes('/messages/')).map(([, v]) => JSON.parse(v))
   assert.ok(messages.length >= 10)
@@ -420,11 +649,20 @@ try {
   const theme = async (p, selector) =>
     p.locator(selector).evaluate((el) => getComputedStyle(el).backgroundColor)
   const light = 'rgb(255, 255, 255)',
-    dark = 'rgb(34, 34, 37)'
+    dark = 'rgb(10, 10, 10)'
   const expectBar = (color) =>
     check(async () => (await theme(m, '.bar')) === color, 'unexpected bar theme ' + color, 4000)
-  const expectPopup = (color) =>
-    check(async () => (await theme(popup, 'body')) === color, 'unexpected popup theme', 4000)
+  const expectPopup = async (color) => {
+    await check(async () => (await theme(popup, 'body')) === color, 'unexpected popup theme', 4000)
+    assert.equal(await popup.locator('.brand').evaluate((e) => getComputedStyle(e).display), 'flex')
+    assert.equal(await theme(popup, 'main section:first-child h2'), 'rgba(0, 0, 0, 0)')
+    const track = color === light ? 'rgb(23, 23, 23)' : 'rgb(237, 237, 237)'
+    await check(async () => (await theme(popup, '#toggle .track')) === track, 'unexpected switch theme')
+    assert.equal(
+      await popup.locator('#toggle .track').evaluate((e) => getComputedStyle(e, '::after').backgroundColor),
+      color,
+    )
+  }
   await m.emulateMedia({ colorScheme: 'dark' })
   await expectBar(dark)
   await m.evaluate(() => document.body.classList.add('light-theme'))
@@ -477,6 +715,7 @@ try {
   assert.equal(steps.filter((e) => e.event === 'submit_click').length, 1)
   assert.ok(steps.some((e) => e.event === 'turn_pending'))
   assert.ok(steps.some((e) => e.event === 'result' && e.outcome === 'confirmed'))
+  await extendedSites(worker)
   assert.deepEqual(errors, [])
   console.log('PASS MV3 simulated sites', queue)
 } catch (err) {

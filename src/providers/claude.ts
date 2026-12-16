@@ -16,6 +16,7 @@ export const claude: Site = {
     ).filter(visible)
     return composer(ed, root, button, items)
   },
+  externalFileInput: (input) => input.id.startsWith('chat-input-file-upload'),
   canUpload: () => elements('input[type=file][id^="chat-input-file-upload"]:enabled').length === 1,
   upload(_, files) {
     const inputs = elements('input[type=file][id^="chat-input-file-upload"]') as HTMLInputElement[]

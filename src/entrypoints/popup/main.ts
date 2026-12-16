@@ -1,9 +1,10 @@
-import { Cloud, Download, Monitor, Moon, ScrollText, Sun, Trash2 } from 'lucide'
+import { Download, Monitor, Moon, Sun, Trash2 } from 'lucide'
 import { ask, type Status } from '../../shared/protocol'
 import { providers, type Appearance, type Settings } from '../../shared/model'
 import { logLimit, type LogEntry } from '../../shared/log'
 import { followTheme } from '../../ui/appearance'
 import { icon, providerGroup } from '../../ui/controls'
+import { setupPosition } from './position'
 
 const get = (id: string) => document.getElementById(id)!
 const theme = followTheme(document.documentElement)
@@ -26,19 +27,17 @@ const flush = get('flush') as HTMLButtonElement
 let settings: Settings
 let noticeTimer = 0
 let confirmTimer = 0
-const privacy = feedback.textContent
 get('version').textContent = 'v' + version
-get('cloud').prepend(icon(Cloud))
-get('logs').prepend(icon(ScrollText))
 download.prepend(icon(Download))
 clear.append(icon(Trash2))
+void setupPosition(() => notify('无法读取或保存位置，请重试。', true))
 
 function notify(text: string, error = false) {
   clearTimeout(noticeTimer)
   feedback.textContent = text
   feedback.classList.toggle('failure', error)
   noticeTimer = window.setTimeout(() => {
-    feedback.textContent = privacy
+    feedback.textContent = ''
     feedback.classList.remove('failure')
   }, 3800)
 }
@@ -75,7 +74,7 @@ function draw() {
 }
 function cloud(s: Status) {
   const { paired, pending, failure } = s
-  state.className = failure || !paired ? 'error' : ''
+  state.className = failure || !paired ? 'error' : 'paired'
   state.textContent = [paired ? '已配对' : '未配对', pending ? pending + ' 项待存' : '', failure]
     .filter(Boolean)
     .join(' · ')

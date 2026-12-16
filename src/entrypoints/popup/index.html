@@ -2,14 +2,14 @@
 <html lang="zh-CN">
   <head>
     <meta charset="utf-8" />
-    <title>AskEm 2</title>
+    <title>ask'em</title>
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
     <header class="row">
       <div class="brand">
-        <img src="/icon/48.png" width="29" height="29" alt="" />
-        <h1>AskEm</h1>
+        <img src="/icon/48.png" width="24" height="24" alt="" />
+        <h1>ask'em</h1>
         <small id="version"></small>
       </div>
       <button id="toggle" type="button" role="switch" aria-label="启用 AskEm" aria-checked="false" disabled>
@@ -17,30 +17,43 @@
       </button>
     </header>
     <main>
-      <section>
-        <h2>新对话默认同发给</h2>
-        <p>当前页始终发送，追问时默认只发当前页。</p>
+      <section class="row">
+        <h2 title="当前页始终发送，追问默认只发当前页">新对话默认同发</h2>
         <div id="choices"></div>
       </section>
       <section class="row">
         <h2 id="appearance-label">外观</h2>
         <div id="appearance" role="radiogroup" aria-labelledby="appearance-label">
-          <label title="收件人栏跟随网页，弹窗跟随系统"
-            ><input type="radio" name="appearance" value="auto" checked />自动</label
-          >
-          <label><input type="radio" name="appearance" value="light" />浅色</label>
-          <label><input type="radio" name="appearance" value="dark" />深色</label>
+          <label title="自动 · 跟随网页或系统"
+            ><input type="radio" name="appearance" value="auto" aria-label="自动" checked
+          /></label>
+          <label title="浅色"><input type="radio" name="appearance" value="light" aria-label="浅色" /></label>
+          <label title="深色"><input type="radio" name="appearance" value="dark" aria-label="深色" /></label>
+        </div>
+      </section>
+      <section class="row">
+        <h2 title="所有站点共用。拖动页面上的胶囊即可自定义">指示栏位置</h2>
+        <div class="select">
+          <select id="position" aria-label="指示栏位置" disabled>
+            <option value="auto">自动避让</option>
+            <option value="above">输入框上方</option>
+            <option value="below">输入框下方</option>
+            <option value="top-left">左上角</option>
+            <option value="top-right">右上角</option>
+            <option value="bottom-left">左下角</option>
+            <option value="bottom-right">右下角</option>
+            <option value="custom" disabled>拖动胶囊自定义</option>
+          </select>
         </div>
       </section>
       <section>
         <div class="row">
-          <h2 id="cloud">私有云归档</h2>
+          <h2 title="保存参与同发的对话、附件和后续追问">云端归档</h2>
           <div class="inline">
             <span id="state" role="status">正在连接…</span
             ><button class="outline" id="flush" hidden>重试</button>
           </div>
         </div>
-        <p>从首次同发开始，保存对话、附件和后续追问。</p>
         <div id="pair" hidden>
           <label class="file outline" for="config"
             >选择配对文件<input id="config" type="file" accept=".json"
@@ -51,13 +64,13 @@
     </main>
     <footer>
       <div class="row">
-        <h2 id="logs">诊断日志 <span id="count"></span></h2>
+        <h2 title="仅存本机，不含正文、文件名或密钥">诊断日志 <span id="count"></span></h2>
         <div class="inline">
           <button id="clear" title="清空日志" aria-label="清空日志" disabled></button
-          ><button id="export" class="outline" disabled>导出日志</button>
+          ><button id="export" class="outline" aria-label="导出日志" disabled>导出</button>
         </div>
       </div>
-      <p id="feedback" role="status">仅保存在本机，不记录正文、文件名或密钥。</p>
+      <p id="feedback" role="status"></p>
     </footer>
     <script type="module" src="main.ts"></script>
   </body>

@@ -1,11 +1,19 @@
 import { describe, expect, it } from 'vitest'
 import { sanitize, reasonCode, type Diagnostic } from '../src/shared/log'
-import { overlaps, spots } from '../src/shared/placement'
+import { overlaps, relativePoint, sharedPosition, spots, type Position } from '../src/shared/placement'
 
 describe('toolbar placement', () => {
   const screen = { left: 0, top: 0, width: 1658, height: 913 }
   const root = { left: 643, top: 425, width: 660, height: 230 }
-  const bar = { width: 366, height: 38 }
+  const bar = { width: 207, height: 38 }
+  it('keeps a single or matching legacy position and falls back to auto on conflicts', () => {
+    const custom: Position = { mode: 'custom', point: { x: 0.4, y: 0.5 } }
+    expect(sharedPosition([])).toEqual({ mode: 'auto' })
+    expect(sharedPosition([custom])).toEqual(custom)
+    expect(sharedPosition([custom, { ...custom }])).toEqual(custom)
+    expect(sharedPosition([custom, { mode: 'top-left' }])).toEqual({ mode: 'auto' })
+    expect(sharedPosition([custom, { mode: 'custom', point: { x: 1, y: 1 } }])).toEqual({ mode: 'auto' })
+  })
   it('avoids the two native Gemini controls when the composer grows', () => {
     for (const height of [64, 118, 230]) {
       const composer = { ...root, height }
@@ -20,10 +28,27 @@ describe('toolbar placement', () => {
   it('uses exactly one fallback after checking below and above, even on wide screens', () => {
     const available = spots(root, bar, screen)
     expect(available.map((r) => r.slot)).toEqual(['below', 'above', 'bottom-right'])
-    expect(available[2]).toMatchObject({ left: 1282, top: 865 })
+    expect(available[2]).toMatchObject({ left: 1441, top: 865 })
     expect(
       spots({ ...root, top: 0, height: screen.height, width: 360 }, bar, screen).map((r) => r.slot),
     ).toEqual(['bottom-right'])
+  })
+  it('clamps a drop and pins corners inside an offset visual viewport', () => {
+    const screen = { left: 33, top: 11, width: 480, height: 640 }
+    const point = relativePoint({ ...bar, left: -390, top: 1800 }, screen)
+    expect(point).toEqual({ x: 0, y: 1 })
+    expect(spots(root, bar, screen, { mode: 'custom', point })[0]).toMatchObject({ left: 43, top: 603 })
+    expect(spots(root, bar, screen, { mode: 'bottom-left' })[0]).toMatchObject({ left: 43, top: 603 })
+    expect(spots(root, bar, screen, { mode: 'top-right' })[0]).toMatchObject({ left: 296, top: 21 })
+  })
+  it('restores proportional placement and retains the chosen side when it fits', () => {
+    const box = { ...bar, left: 370, top: 250 }
+    const point = relativePoint(box, screen)
+    expect(spots(root, bar, screen, { mode: 'custom', point })[0]).toMatchObject(box)
+    expect(spots(root, bar, screen, { mode: 'above' })[0]?.slot).toBe('above')
+    expect(spots({ ...root, top: 12 }, bar, screen, { mode: 'above' })[0]?.slot).toBe('below')
+    expect(spots(root, bar, screen, { mode: 'below' })[0]?.slot).toBe('below')
+    expect(spots(root, bar, { ...screen, width: 155 }, { mode: 'custom', point })).toEqual([])
   })
   it('moves a corner above an overlapping input and stays inside the visual viewport', () => {
     const viewport = { left: 10, top: 50, width: 350, height: 400 }

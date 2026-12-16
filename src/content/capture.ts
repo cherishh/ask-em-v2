@@ -27,7 +27,7 @@ export function listen(site: Site, state: CaptureState) {
     if (
       event.target instanceof HTMLInputElement &&
       event.target.type === 'file' &&
-      (c.root.contains(event.target) || event.target.id.startsWith('chat-input-file-upload'))
+      (c.root.contains(event.target) || site.externalFileInput?.(event.target))
     )
       list = event.target.files
     // Snapshot synchronously. React can clear the live FileList before the next microtask.
@@ -62,7 +62,7 @@ export function listen(site: Site, state: CaptureState) {
     if (event instanceof KeyboardEvent && event.key !== 'Enter') return
     const c = site.composer()
     const page = identify(location.href)
-    if (!c || !page || unsafePage()) return
+    if (!c || c.busy || !page || unsafePage() || site.obstructed?.()) return
     if (event instanceof KeyboardEvent) {
       if (
         event.key !== 'Enter' ||

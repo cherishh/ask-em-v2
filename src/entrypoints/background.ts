@@ -2,20 +2,29 @@ import { clearLogs, log, logSize, readLogs } from '../background/log'
 import { reasonCode } from '../shared/log'
 import { defineBackground } from 'wxt/utils/define-background'
 import { db } from '../archive/store'
-import { flush, pair, progress } from '../archive/cloud'
+import { archiveHealth, flush, pair, progress } from '../archive/cloud'
 import { findGroup, saveTurn } from '../background/library'
 import { finish, submit, switchTo } from '../background/delivery'
 import { stage, readChunk, cleanup } from '../background/files'
-import { home, identify, initial, message, sameThread, type Settings } from '../shared/model'
-import type { Request } from '../shared/protocol'
+import {
+  siteMatches,
+  identify,
+  initial,
+  message,
+  providers,
+  sameThread,
+  type Settings,
+} from '../shared/model'
+import type { Refresh, Request } from '../shared/protocol'
+import { sharedPosition, type Position } from '../shared/placement'
 
 async function settings(): Promise<Settings> {
   return ((await chrome.storage.local.get('settings')).settings as Settings | undefined) ?? initial
 }
 
-async function refreshTabs() {
-  const tabs = await chrome.tabs.query({ url: Object.values(home).map((url) => new URL(url).origin + '/*') })
-  for (const { id } of tabs) if (id) void chrome.tabs.sendMessage(id, { type: 'linked' }).catch(() => {})
+async function refreshTabs(update: Refresh = { type: 'linked' }) {
+  const tabs = await chrome.tabs.query({ url: siteMatches })
+  for (const { id } of tabs) if (id) void chrome.tabs.sendMessage(id, update).catch(() => {})
 }
 
 async function receive(req: Request, sender: chrome.runtime.MessageSender) {
@@ -56,10 +65,28 @@ async function receive(req: Request, sender: chrome.runtime.MessageSender) {
       prefs.enabled && req.thread && sameThread(page.thread, req.thread)
         ? await findGroup(req.thread)
         : undefined
-    return { settings: prefs, group, ...(await progress()) }
+    const { position } = await chrome.storage.local.get('position')
+    return { settings: prefs, position, group, ...(await progress()) }
   }
   if (!prefs.enabled) throw Error('已暂停')
   switch (req.type) {
+    case 'obstruction': {
+      if (req.target !== page.provider) return
+      const attempt = await (await db).get('attempts', req.id + ':' + req.target)
+      if (!attempt?.dispatched || attempt.tab !== tab || attempt.result) return
+      void log({
+        event: req.blocked ? 'modal_wait' : 'modal_cleared',
+        provider: page.provider,
+        trace: req.id,
+      })
+      return chrome.tabs.sendMessage(attempt.sourceTab, req).catch(() => {})
+    }
+    case 'pin': {
+      // A drag can only update the shared position, never change other settings.
+      const { x, y } = req.point
+      if (![x, y].every((n) => Number.isFinite(n) && n >= 0 && n <= 1)) throw Error('位置无效')
+      return chrome.storage.local.set({ position: { mode: 'custom', point: { x, y } } })
+    }
     case 'diagnostic':
       return log({ ...req.entry, provider: page.provider })
     case 'stage':
@@ -82,6 +109,12 @@ async function receive(req: Request, sender: chrome.runtime.MessageSender) {
 }
 async function maintain() {
   await chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' })
+  const legacy = providers.map((p) => 'position:' + p)
+  const saved = await chrome.storage.local.get(['position', ...legacy])
+  if (!saved.position) {
+    const positions = legacy.map((key) => saved[key]).filter(Boolean) as Position[]
+    await chrome.storage.local.set({ position: sharedPosition(positions) })
+  }
   await chrome.alarms.create('archive', { periodInMinutes: 1 })
   await recover()
 }
@@ -99,6 +132,14 @@ async function recover() {
   await flush()
 }
 export default defineBackground(() => {
+  archiveHealth.addEventListener('change', async () => {
+    await refreshTabs({ type: 'archiveChanged', archive: await progress() })
+  })
+  chrome.storage.local.onChanged.addListener((changes) => {
+    if (!changes.position) return
+    const position = (changes.position.newValue as Position | undefined) ?? { mode: 'auto' }
+    void refreshTabs({ type: 'positionChanged', position })
+  })
   chrome.runtime.onInstalled.addListener(() => {
     void log({ event: 'installed' })
     void maintain()

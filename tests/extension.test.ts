@@ -17,11 +17,32 @@ describe('native submit evidence', () => {
       'https://chatgpt.com/?temporary-chat=true',
       'https://claude.ai/project/abc',
       'https://gemini.google.com/share/id',
+      'https://chat.deepseek.com/share/xyz',
+      'https://chat.deepseek.com.evil.test/a/chat/s/abc',
+      'https://manus.im/app/settings',
+      'https://manus.im/share/9k32ihb627aJk1V31Wugak',
     ]) {
       expect(identify(url)).toBeUndefined()
     }
     expect(identify('https://claude.ai/new')?.thread).toBeUndefined()
     expect(identify('https://chatgpt.com/c/123')?.thread?.id).toBe('123')
+  })
+  it('identifies native DeepSeek and Manus conversations and removes query data', () => {
+    for (const [provider, home, chat] of [
+      [
+        'deepseek',
+        'https://chat.deepseek.com/',
+        'https://chat.deepseek.com/a/chat/s/64d1523b-f1fe-482a-801d-d29b19344622',
+      ],
+      ['manus', 'https://manus.im/app', 'https://manus.im/app/9k32ihb627aJk1V31Wugak'],
+    ] as const) {
+      expect(identify(home)).toEqual({ provider, url: home })
+      expect(identify(chat + '?source=web')?.thread).toEqual({
+        provider,
+        id: chat.split('/').at(-1),
+        url: chat,
+      })
+    }
   })
   it('keeps Google account slots separate', () => {
     const thread = (n: number) => identify('https://gemini.google.com/u/' + n + '/app/123')?.thread

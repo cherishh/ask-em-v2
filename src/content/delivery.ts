@@ -1,7 +1,7 @@
 import { report } from './log'
 import { reasonCode } from '../shared/log'
 import { identify, message, norm, sameThread, type FileRef, type Result, type Turn } from '../shared/model'
-import type { SendCommand } from '../shared/protocol'
+import { ask, type SendCommand } from '../shared/protocol'
 import {
   blockedComposer,
   editorText,
@@ -81,7 +81,20 @@ function complete(items: string[], files: FileRef[]) {
 export async function deliver(site: Site, cmd: SendCommand, active: () => boolean): Promise<Result> {
   let clicked = false,
     interrupted = false
+  let obstructed = false
+  const modalReason = '目标页弹窗仍在，未发送，请检查原页'
   const interrupt = (event: Event) => {
+    // A user can dismiss the blocking dialog. Editing, pasting or clicking
+    // the composer still cancels the delivery.
+    if (
+      obstructed &&
+      site.obstructed?.() &&
+      ((event instanceof KeyboardEvent && event.key === 'Escape') ||
+        (event.type === 'pointerdown' &&
+          event.target instanceof Element &&
+          !site.composer()?.root.contains(event.target)))
+    )
+      return
     if (
       event.isTrusted &&
       (event.type === 'pointerdown' || event.type === 'keydown' || event.type === 'paste')
@@ -104,13 +117,19 @@ export async function deliver(site: Site, cmd: SendCommand, active: () => boolea
       throw Error('目标不可用，请检查登录或临时模式')
     if (expected ? !sameThread(current.thread, expected) : current.thread !== undefined)
       throw Error('目标会话已改变')
+    const blocked = !!site.obstructed?.()
+    if (blocked !== obstructed) {
+      obstructed = blocked
+      void ask({ type: 'obstruction', id: payload.id, target: provider, blocked }).catch(() => {})
+    }
+    return !blocked
   }
   try {
     guard()
     const files = await readFiles(payload)
     const composer = await until(
       () => {
-        guard()
+        if (!guard()) return
         const c = site.composer()
         if (!c || blockedComposer(c)) return
         if (norm(editorText(c.ed)) || c.attachments.length || c.root.classList.contains('with-file-preview'))
@@ -126,7 +145,7 @@ export async function deliver(site: Site, cmd: SendCommand, active: () => boolea
       45000,
       '未找到可用的编辑器',
     )
-    guard()
+    if (!guard()) throw Error(modalReason)
     insertedInto = composer.ed
     report({ event: 'editor_found', ...timing(), editorReplaced: !!shell && shell !== composer.ed })
     const prior = new Set(site.turns().map((t) => t.key))
@@ -139,7 +158,7 @@ export async function deliver(site: Site, cmd: SendCommand, active: () => boolea
     if (files.length) {
       const receiver = await until(
         () => {
-          guard()
+          if (!guard()) return
           const c = site.composer()
           if (!c || blockedComposer(c) || !ready(c) || c.attachments.length || c.uploading) return
           if (norm(editorText(c.ed)) !== norm(payload.text)) return
@@ -150,12 +169,12 @@ export async function deliver(site: Site, cmd: SendCommand, active: () => boolea
         15000,
         '未确认草稿，未上传附件',
       )
-      guard()
+      if (!guard()) throw Error(modalReason)
       report({ event: 'upload_started', ...timing() })
       site.upload(receiver, files)
     }
     const getReady = () => {
-      guard()
+      if (!guard()) return
       const c = site.composer()
       if (!c || blockedComposer(c) || !ready(c) || !enabled(c.button) || c.uploading) return
       if (norm(editorText(c.ed)) !== norm(payload.text) || !complete(c.attachments, payload.files)) return
@@ -189,6 +208,7 @@ export async function deliver(site: Site, cmd: SendCommand, active: () => boolea
     )
   } catch (e) {
     let reason = message(e)
+    if (!clicked && obstructed && !interrupted && active()) reason = modalReason
     try {
       const c = site.composer()
       const draft = c && norm(editorText(c.ed))

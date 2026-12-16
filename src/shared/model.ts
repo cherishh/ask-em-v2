@@ -2,32 +2,42 @@ export const home = {
   chatgpt: 'https://chatgpt.com/',
   claude: 'https://claude.ai/new',
   gemini: 'https://gemini.google.com/app',
+  deepseek: 'https://chat.deepseek.com/',
+  manus: 'https://manus.im/app',
 }
-export const labels = { chatgpt: 'ChatGPT', claude: 'Claude', gemini: 'Gemini' }
+export const labels = {
+  chatgpt: 'ChatGPT',
+  claude: 'Claude',
+  gemini: 'Gemini',
+  deepseek: 'DeepSeek',
+  manus: 'Manus',
+}
 export type Provider = keyof typeof home
 export const providers = Object.keys(home) as Provider[]
+export const siteMatches = providers.map((p) => new URL(home[p]).origin + '/*')
+export function providerAt(origin: string) {
+  return providers.find((p) => new URL(home[p]).origin === origin)
+}
+
+const routes: Record<Provider, { blank: RegExp; thread: RegExp }> = {
+  chatgpt: { blank: /^$/, thread: /^\/c\/([a-zA-Z0-9_-]+)$/ },
+  claude: { blank: /^(?:\/new)?$/, thread: /^\/chat\/([a-zA-Z0-9_-]+)$/ },
+  gemini: { blank: /^\/(?:u\/\d+\/)?app$/, thread: /^\/(?:u\/\d+\/)?app\/([a-zA-Z0-9_-]+)$/ },
+  deepseek: { blank: /^$/, thread: /^\/a\/chat\/s\/([a-zA-Z0-9_-]+)$/ },
+  manus: { blank: /^\/app$/, thread: /^\/app\/([a-zA-Z0-9_-]{16,64})$/ },
+}
 export type Thread = { provider: Provider; id: string; url: string }
 export type Page = { provider: Provider; thread?: Thread; url: string }
 
 export function identify(raw: string): Page | undefined {
   const u = new URL(raw)
-  const provider = providers.find((p) => new URL(home[p]).origin === u.origin)
+  const provider = providerAt(u.origin)
   if (!provider || u.searchParams.get('temporary-chat') === 'true' || u.hash) return
   const path = u.pathname.replace(/\/$/, '')
-  const blank =
-    provider === 'gemini'
-      ? /^\/(?:u\/\d+\/)?app$/.test(path)
-      : provider === 'claude'
-        ? !path || path === '/new'
-        : !path
+  const { blank, thread } = routes[provider]
   const url = u.origin + u.pathname
-  if (blank) return { provider, url }
-  const pattern = {
-    chatgpt: /^\/c\/([a-zA-Z0-9_-]+)$/,
-    claude: /^\/chat\/([a-zA-Z0-9_-]+)$/,
-    gemini: /^\/(?:u\/\d+\/)?app\/([a-zA-Z0-9_-]+)$/,
-  }[provider]
-  const id = pattern.exec(path)?.[1]
+  if (blank.test(path)) return { provider, url }
+  const id = thread.exec(path)?.[1]
   if (id) return { provider, url, thread: { provider, id, url } }
 }
 export type FileRef = { sha: string; name: string; mime: string; size: number }

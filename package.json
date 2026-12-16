@@ -1,7 +1,7 @@
 {
   "name": "ask-em-v2",
   "private": true,
-  "version": "0.2.3",
+  "version": "0.2.8",
   "type": "module",
   "scripts": {
     "dev": "wxt",
@@ -10,7 +10,7 @@
     "typecheck": "wxt prepare && tsc --noEmit && pnpm worker:types && tsc -p worker",
     "worker:types": "wrangler types worker/env.d.ts",
     "worker:dev": "wrangler dev",
-    "e2e": "node tests/gemini-idle.mjs && node tests/browser.mjs",
+    "e2e": "node tests/gemini-idle.mjs && node tests/background-list.mjs && node tests/browser.mjs",
     "archive": "node scripts/archive.mjs"
   },
   "dependencies": {

@@ -1,8 +1,25 @@
 import { signalGeminiDelivery } from '../providers/gemini-idle'
 import { report } from '../content/log'
 import { defineContentScript } from 'wxt/utils/define-content-script'
-import { identify, initial, type Group, type Provider, type Result } from '../shared/model'
-import { ask, type Notification, type SendCommand, type Status } from '../shared/protocol'
+import {
+  identify,
+  initial,
+  providerAt,
+  siteMatches,
+  type Group,
+  type Provider,
+  type Result,
+} from '../shared/model'
+import {
+  ask,
+  type ArchiveStatus,
+  type Refresh,
+  type Notification,
+  type Obstruction,
+  type SendCommand,
+  type Status,
+} from '../shared/protocol'
+import type { Position } from '../shared/placement'
 import { sites } from '../providers'
 import { unsafePage } from '../providers/dom'
 import { createBar } from '../content/bar'
@@ -11,16 +28,13 @@ import { deliver } from '../content/delivery'
 import { history } from '../content/history'
 
 export default defineContentScript({
-  matches: ['https://chatgpt.com/*', 'https://claude.ai/*', 'https://gemini.google.com/*'],
+  matches: siteMatches,
   runAt: 'document_start',
   main(ctx) {
     if (window.top !== window || chrome.extension.inIncognitoContext) return
-    const provider: Provider =
-      location.hostname === 'chatgpt.com'
-        ? 'chatgpt'
-        : location.hostname === 'claude.ai'
-          ? 'claude'
-          : 'gemini'
+    const detected = providerAt(location.origin)
+    if (!detected) return
+    const provider = detected
     const site = sites[provider]
     const archive = history()
     let prefs = initial,
@@ -38,12 +52,28 @@ export default defineContentScript({
       queued = false,
       privatePage = false
     let hint: Provider | undefined
+    const blocked = new Set<Provider>()
+    let placement: Position = { mode: 'auto' }
+    let archiveIssue: 'unpaired' | 'failure' | undefined
     const bar = createBar(provider, {
-      change(next) {
+      pin(point) {
+        if (notice === '位置保存失败，请重试') notice = ''
+        const custom: Position = { mode: 'custom', point }
+        const previous = placement
+        placement = custom
+        void ask({ type: 'pin', point }).catch(() => {
+          if (placement !== custom) return
+          placement = previous
+          notice = '位置保存失败，请重试'
+          draw()
+        })
+      },
+      change(next, event) {
         selected = true
         targets = next
         draw()
-        site.composer()?.ed.focus()
+        // Pointer users can keep typing. Keyboard users can tab to the next recipient.
+        if (event.detail > 0) site.composer()?.ed.focus()
       },
       switchTo(target) {
         const thread = identify(location.href)?.thread
@@ -83,9 +113,12 @@ export default defineContentScript({
         group,
         notice,
         archive: upload,
+        archiveIssue,
+        position: placement,
         results,
         pending,
         hint,
+        blocked,
         appearance: prefs.appearance ?? 'auto',
       })
     }
@@ -105,6 +138,18 @@ export default defineContentScript({
       const c = page && loaded && prefs.enabled && !privatePage ? site.composer() : undefined
       bar.anchor(c?.root)
     }
+    function updateArchive(s: ArchiveStatus) {
+      archiveIssue = !s.paired ? 'unpaired' : s.failure ? 'failure' : undefined
+      upload = !s.paired
+        ? '尚未配对 · 待存 ' + s.pending + ' 项'
+        : s.failure
+          ? '云端待重试 · ' + s.failure
+          : s.pending
+            ? '云端待存 ' + s.pending + ' 项'
+            : group
+              ? '云端队列已清空'
+              : '首次同发后自动归档'
+    }
     let refreshing = 0
     async function refresh() {
       const request = ++refreshing
@@ -118,16 +163,9 @@ export default defineContentScript({
         if (request !== refreshing || page.url !== identify(location.href)?.url || unsafePage()) return
         if (notice === '暂时无法核对云端关联') notice = ''
         prefs = s.settings
+        placement = s.position ?? { mode: 'auto' }
         group = s.group
-        upload = !s.paired
-          ? '尚未配对 · 待存 ' + s.pending + ' 项'
-          : s.failure
-            ? '云端待重试 · ' + s.failure
-            : s.pending
-              ? '云端待存 ' + s.pending + ' 项'
-              : group
-                ? '云端队列已清空'
-                : '未关联 · 不归档'
+        updateArchive(s)
         if (!prefs.enabled) {
           if (provider === 'gemini') signalGeminiDelivery('stop')
           targets = []
@@ -154,6 +192,7 @@ export default defineContentScript({
       group: () => group,
       start(id, list, files) {
         hint = undefined
+        blocked.clear()
         if (list.includes('gemini'))
           ctx.setTimeout(
             () => {
@@ -179,6 +218,7 @@ export default defineContentScript({
         }
         if (issue) {
           notice = issue
+          blocked.clear()
           pending = []
           hint = undefined
         }
@@ -200,6 +240,8 @@ export default defineContentScript({
         targets = []
         results = {}
         notice = ''
+        blocked.clear()
+        latest = ''
         pending = []
         hint = undefined
         resetFiles()
@@ -220,10 +262,17 @@ export default defineContentScript({
       }
     }
     chrome.runtime.onMessage.addListener(
-      (cmd: SendCommand | Notification | { type: 'linked' | 'hello' }, sender, respond) => {
+      (cmd: SendCommand | Notification | Obstruction | Refresh | { type: 'hello' }, sender, respond) => {
         if (sender.id !== chrome.runtime.id) return
         if (cmd.type === 'hello') {
           respond({ ready: loaded })
+          return
+        }
+        if (cmd.type === 'archiveChanged' || cmd.type === 'positionChanged') {
+          if (cmd.type === 'archiveChanged') updateArchive(cmd.archive)
+          else placement = cmd.position
+          if (loaded && prefs.enabled && !privatePage) draw()
+          respond(true)
           return
         }
         if (cmd.type === 'linked') {
@@ -238,8 +287,18 @@ export default defineContentScript({
           respond(true)
           return
         }
+        if (cmd.type === 'obstruction') {
+          if (cmd.id === latest && pending.includes(cmd.target)) {
+            if (cmd.blocked) blocked.add(cmd.target)
+            else blocked.delete(cmd.target)
+            draw()
+          }
+          respond(true)
+          return
+        }
         if (cmd.type === 'notice') {
           if (cmd.id === latest) {
+            blocked.delete(cmd.target)
             if (hint === cmd.target) hint = undefined
             results[cmd.target] = cmd.result
             pending = pending.filter((p) => p !== cmd.target)
