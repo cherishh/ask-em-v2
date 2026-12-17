@@ -1,6 +1,15 @@
 import { it, expect, describe } from 'vitest'
 import { gzipSync, strToU8 } from 'fflate'
-import { identify, sameThread, decode, encode, chunkSize, type Turn } from '../src/shared/model'
+import {
+  availableTargets,
+  identify,
+  type Group,
+  sameThread,
+  decode,
+  encode,
+  chunkSize,
+  type Turn,
+} from '../src/shared/model'
 import { newTurn } from '../src/content/delivery'
 import { resolveFiles, resolveSourceFiles } from '../src/content/files'
 import { eligible } from '../src/content/history'
@@ -9,6 +18,29 @@ import { claudeFrame, matchClaude, geminiHistory, gptHistory } from '../src/prov
 function row(key: string, question = 'test'): Turn {
   return { key, question, answer: 'ok', parts: [], busy: false }
 }
+
+describe('broadcast destinations', () => {
+  const source = identify('https://gemini.google.com/app/source')!.thread!
+  const peer = identify('https://chatgpt.com/c/linked')!.thread!
+  const group: Group = {
+    id: 'g',
+    last: ['gemini', 'chatgpt', 'claude'],
+    members: {
+      gemini: { group: 'g', thread: source, first: '1' },
+      chatgpt: { group: 'g', thread: peer, first: '2' },
+    },
+  }
+  it('offers all other providers on the first turn only', () => {
+    expect(availableTargets('gemini')).toEqual(['chatgpt', 'claude', 'deepseek', 'manus'])
+    expect(availableTargets('gemini', source)).toEqual([])
+  })
+  it('requires a matching membership in either direction, even for previous recipients', () => {
+    expect(availableTargets('gemini', source, group)).toEqual(['chatgpt'])
+    expect(availableTargets('chatgpt', peer, group)).toEqual(['gemini'])
+    const other = identify('https://gemini.google.com/app/other')!.thread!
+    expect(availableTargets('gemini', other, group)).toEqual([])
+  })
+})
 
 describe('native submit evidence', () => {
   it('ignores other sites, workspaces, previews and temporary pages', () => {

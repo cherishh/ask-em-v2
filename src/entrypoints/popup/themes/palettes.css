@@ -1,0 +1,103 @@
+:is(:root, button)[data-palette='graphite'] {
+  --surface: light-dark(#f6f6f6, #29292a);
+  --ink: light-dark(#39393b, #c9c9ca);
+  --muted: light-dark(#676769, #a0a0a3);
+  --icon-off: light-dark(#939396, #818185);
+  --line: light-dark(#e3e3e4, #373739);
+  --subtle: light-dark(#e9e9ea, #222223);
+  --hover: light-dark(#e3e3e4, #323234);
+  --selected: light-dark(#fdfdfd, #414144);
+  --accent: light-dark(#636368, #a7a8ab);
+  --delivered: light-dark(#518668, #85b394);
+}
+
+:is(:root, button)[data-palette='classic'] {
+  --surface: light-dark(#f5f4ed, #292621);
+  --ink: light-dark(#26241e, #e6dfd3);
+  --muted: light-dark(#676259, #b9afa0);
+  --icon-off: light-dark(#999386, #94897a);
+  --line: light-dark(#e4dfd4, #443e36);
+  --subtle: light-dark(#ece9df, #201f1b);
+  --hover: light-dark(#ece5d7, #3b362f);
+  --selected: light-dark(#fffdf8, #514438);
+  --accent: light-dark(#c96442, #e58e6a);
+  --delivered: light-dark(#238158, #78be95);
+}
+
+:is(:root, button)[data-palette='flight'] {
+  --surface: light-dark(#eff2ff, #171b48);
+  --ink: light-dark(#212d6e, #fff5dc);
+  --muted: light-dark(#556393, #a9b2ec);
+  --icon-off: light-dark(#909bc3, #838bc2);
+  --line: light-dark(#d2d9fb, #363c70);
+  --subtle: light-dark(#dfe6ff, #10143a);
+  --hover: light-dark(#e1e6ff, #303b81);
+  --selected: light-dark(#ffffff, #394591);
+  --accent: light-dark(#4a57cc, #fadc75);
+  --delivered: light-dark(#478970, #87e3ba);
+}
+
+:is(:root, button)[data-palette='sunday'] {
+  --surface: light-dark(#fbf1d8, #2c201a);
+  --ink: light-dark(#37241a, #f5e4bf);
+  --muted: light-dark(#80634c, #bda88f);
+  --icon-off: light-dark(#a99578, #9a8872);
+  --line: light-dark(#ceb995, #715443);
+  --subtle: light-dark(#eddfbf, #211712);
+  --hover: light-dark(#f1e1bf, #49362a);
+  --selected: light-dark(#fff9e9, #594332);
+  --accent: light-dark(#c13d19, #ff7752);
+  --delivered: light-dark(#618153, #96b581);
+}
+
+:is(:root, button)[data-palette='radio'] {
+  --surface: light-dark(#dbdad3, #292a2b);
+  --ink: light-dark(#1e2121, #e7e7e0);
+  --muted: light-dark(#5f6060, #aeaead);
+  --icon-off: light-dark(#818380, #888985);
+  --line: light-dark(#b0afa8, #434444);
+  --subtle: light-dark(#c3c2bb, #191a1c);
+  --hover: light-dark(#e6e5df, #424243);
+  --selected: light-dark(#f2f1ec, #505152);
+  --accent: light-dark(#cf420b, #ff7339);
+  --delivered: light-dark(#46836b, #9ed772);
+}
+
+:is(:root, button)[data-palette='chat'] {
+  --surface: light-dark(#ffedea, #352338);
+  --ink: light-dark(#492335, #ffe8ea);
+  --muted: light-dark(#89576b, #d0aacd);
+  --icon-off: light-dark(#b88999, #9e7b9b);
+  --line: light-dark(#d6a3ab, #8b5f78);
+  --subtle: light-dark(#f6cdd6, #28162e);
+  --hover: light-dark(#f9d9df, #543052);
+  --selected: light-dark(#fffbf1, #58304c);
+  --accent: light-dark(#e85169, #ff9fa9);
+  --delivered: light-dark(#408256, #a5e48b);
+}
+
+:is(:root, button)[data-palette='tennis'] {
+  --surface: light-dark(#f2f6df, #0c3a31);
+  --ink: light-dark(#123e32, #ecf8dc);
+  --muted: light-dark(#536f5a, #9cc9b9);
+  --icon-off: light-dark(#86a085, #78a89a);
+  --line: light-dark(#b9ccae, #2b6252);
+  --subtle: light-dark(#dfe9cd, #062e27);
+  --hover: light-dark(#e0ecca, #1b5849);
+  --selected: light-dark(#fcfff1, #2e6555);
+  --accent: light-dark(#176245, #ddff4d);
+  --delivered: light-dark(#337752, #b7e842);
+}
+
+:is(:root, button)[data-palette='prism'] {
+  --surface: light-dark(#f6f2ff, #241c3e);
+  --ink: light-dark(#412c61, #f2eaff);
+  --muted: light-dark(#76628d, #bbb0d8);
+  --icon-off: light-dark(#9687ae, #988ab5);
+  --line: light-dark(#dcd2ed, #4c3c69);
+  --subtle: light-dark(#e8e0f5, #17152b);
+  --hover: light-dark(#e0d3ff, #463368);
+  --selected: light-dark(#ffffff, #594676);
+  --accent: light-dark(#8854cc, #d5abff);
+  --delivered: light-dark(#49856b, #82e3be);
+}

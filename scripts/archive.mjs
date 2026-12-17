@@ -50,14 +50,26 @@ async function inspect() {
   const items = async (kind) => readAll(keys.filter((k) => k.startsWith(root + kind + '/')))
   const submissions = (await items('broadcasts')).sort((a, b) => a.at - b.at)
   const events = (await items('events')).sort((a, b) => a.at - b.at)
-  const members = await items('members')
+  // Only the offline inspection tool derives participants from backup facts.
+  // Old archives can also have explicit links. New clients never need them.
+  const legacy = await items('members')
+  const bySite = new Map(legacy.map((m) => [m.thread.provider, m]))
+  function include(thread, first) {
+    if (!thread || !first) return
+    if (!bySite.has(thread.provider)) bySite.set(thread.provider, { group, thread, first })
+    else assert.equal(bySite.get(thread.provider).thread.id, thread.id)
+  }
+  for (const s of submissions) {
+    include(s.thread, s.turn)
+    for (const e of events)
+      if (e.submitId === s.payload.id && e.result.outcome === 'confirmed')
+        include(e.result.thread, e.result.turn)
+  }
+  const members = [...bySite.values()]
   const messages = []
   for (const member of members) {
     const path = new URL(member.thread.url).pathname.replace(/\/$/, '')
     const prefix = 'threads/' + sha(member.thread.provider + '|' + path) + '/'
-    const membership = await get(prefix + 'membership')
-    assert.equal(membership.group, group)
-    assert.equal(membership.first, member.first)
     const versions = await readAll(await list(prefix + 'messages/'))
     for (const version of versions) {
       assert.equal(version.group, group)

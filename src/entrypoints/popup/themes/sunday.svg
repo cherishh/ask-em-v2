@@ -1,0 +1,16 @@
+<svg class="mark" viewBox="0 0 48 48" fill="none" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+<path d="M24 2V12" stroke="currentColor" stroke-width="2.6" transform="rotate(-90 24 24)"/>
+<path d="M24 2V12" stroke="currentColor" stroke-width="2.6" transform="rotate(-72 24 24)"/>
+<path d="M24 2V12" stroke="currentColor" stroke-width="2.6" transform="rotate(-54 24 24)"/>
+<path d="M24 2V12" stroke="currentColor" stroke-width="2.6" transform="rotate(-36 24 24)"/>
+<path d="M24 2V12" stroke="currentColor" stroke-width="2.6" transform="rotate(-18 24 24)"/>
+<path d="M24 2V12" stroke="currentColor" stroke-width="2.6" transform="rotate(0 24 24)"/>
+<path d="M24 2V12" stroke="currentColor" stroke-width="2.6" transform="rotate(18 24 24)"/>
+<path d="M24 2V12" stroke="currentColor" stroke-width="2.6" transform="rotate(36 24 24)"/>
+<path d="M24 2V12" stroke="currentColor" stroke-width="2.6" transform="rotate(54 24 24)"/>
+<path d="M24 2V12" stroke="currentColor" stroke-width="2.6" transform="rotate(72 24 24)"/>
+<path d="M24 2V12" stroke="currentColor" stroke-width="2.6" transform="rotate(90 24 24)"/>
+<path d="M15 25a9 9 0 0 1 18 0Z" fill="currentColor"/>
+<path d="M2 29Q14 27 24 34Q34 27 46 29M2 35Q14 33 24 40Q34 33 46 35" stroke="currentColor" stroke-width="3.2"/>
+<path d="M24 34V40" stroke="currentColor" stroke-width="3.2"/>
+</svg>

@@ -15,7 +15,6 @@
 :host([hidden]) {
   display: none !important;
 }
-.bar,
 .panel {
   border: 1px solid var(--line);
   background: var(--surface);
@@ -36,16 +35,38 @@
   display: flex;
   align-items: center;
   gap: 2px;
-  padding: 3px;
+  padding: 4px;
+  --highlight: white;
+  --wash: #ffffff97;
+  --edge: #19192320;
+  --lit: #fff7;
+  background: rgb(255 255 255 / 59%);
+  backdrop-filter: var(--bevel,) blur(1.9px) saturate(125%);
+  box-shadow:
+    0 5px 13px #1413231c,
+    0 1.5px 3px #1413231a,
+    inset 0 1.2px 0.6px var(--highlight),
+    inset 0 -1px 1px var(--wash),
+    inset 1px 0 2px var(--highlight),
+    inset -1px 0 2px var(--wash),
+    0 0 0 0.5px var(--edge);
   border-radius: 999px;
   user-select: none;
   touch-action: none;
   cursor: grab;
 }
+:host([data-appearance='dark']) .bar {
+  --highlight: #fff4;
+  --wash: #ffffff38;
+  --edge: #ffffff26;
+  --lit: #fff1;
+  background: rgb(48 48 50 / 66%);
+}
 .controls {
   display: contents;
 }
 .bar button {
+  z-index: 1;
   width: 30px;
   height: 30px;
   padding: 0;
@@ -54,7 +75,7 @@
 .separator {
   width: 1px;
   height: 15px;
-  background: var(--line);
+  background: var(--edge);
   margin: 0 3px;
 }
 .quick,
@@ -65,12 +86,108 @@
 .more:hover,
 .more[aria-expanded='true'] {
   color: var(--ink);
-  background: var(--hover);
 }
+.bar button:hover {
+  background: transparent;
+}
+.bar .toggle[aria-pressed='true'],
+.bar .toggle[aria-pressed='true']:hover,
+.bar .more[aria-expanded='true'] {
+  background: var(--lit);
+}
+.bar button:disabled {
+  cursor: not-allowed;
+}
+.bar button:disabled svg {
+  opacity: 0.36;
+}
+.bar button svg {
+  transition: transform 0.29s cubic-bezier(0.2, 1.65, 0.38, 1);
+}
+.light,
+.lens {
+  position: absolute;
+  left: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.16s ease;
+}
+.light {
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+}
+.light span {
+  display: block;
+  margin-left: -36px;
+  width: 72px;
+  height: 100%;
+  background: radial-gradient(ellipse 35px 23px at 50% 0, white, transparent);
+  transition: transform 0.17s ease-out;
+}
+:host([data-appearance='dark']) .light span {
+  /* Both gradients fade out before the sides of the moving layer. */
+  background:
+    radial-gradient(ellipse 14px 2.2px at 50% 0%, #ffffff4d, #f5f8ff21 42%, transparent 99%),
+    radial-gradient(ellipse 22px 16px at 50% 2%, #f2f6ff30, #eff5ff17 37%, #e8f0ff06 68%, transparent 98%);
+}
+.lens {
+  top: 4px;
+  width: 30px;
+  height: 30px;
+  transition:
+    opacity 0.16s ease,
+    transform 0.31s cubic-bezier(0.21, 1.36, 0.36, 1);
+}
+.lens.arrive {
+  transition-property: opacity;
+}
+.lens span {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background: linear-gradient(145deg, #ffffffe0, #ffffff50);
+  box-shadow:
+    inset 0.6px 0.9px 0.8px white,
+    inset -0.3px -0.6px 0.8px #fffa,
+    0 0.7px 1.5px #1421411a,
+    0 2px 5px #1b223919,
+    0 0 0 0.45px #46507020;
+  transition: scale 0.34s cubic-bezier(0.24, 1.65, 0.38, 1);
+}
+:host([data-appearance='dark']) .lens span {
+  background:
+    radial-gradient(ellipse 82% 64% at 48% 0%, #ffffff1a, transparent 88%),
+    linear-gradient(160deg, #ffffff16, #ffffff0a 68%, #ffffff10);
+  box-shadow:
+    inset 0 0.55px 0.7px #fffa,
+    inset 0.4px 0.15px 0.65px #ffffff34,
+    inset 0 -0.5px 0.85px #ffffff24,
+    0 1.6px 4px #0002;
+}
+:host(:not([data-dragging])) .bar:has(button:enabled:is(:hover, :focus-visible)) :is(.lens, .light) {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :host(:not([data-dragging])) .bar button:enabled:is(:hover, :focus-visible) svg {
+    transform: translateY(-1px) scale(1.09);
+  }
+  :host(:not([data-dragging])) .bar button:enabled:active svg {
+    transform: scale(0.86);
+    transition: transform 70ms ease-out;
+  }
+  .bar:has(button:enabled:active) .lens span {
+    scale: 0.86 0.77;
+    transition: scale 90ms ease-out;
+  }
+}
+
 /* Keep the menu button stable. The stroke is entirely inside the capsule. */
 .rim {
   position: absolute;
-  inset: -1px;
+  inset: 0;
+  z-index: 2;
   pointer-events: none;
   border-radius: inherit;
   overflow: hidden;
@@ -220,6 +337,9 @@
 .panel .status.uncertain {
   color: var(--warn);
 }
+.panel .muted {
+  padding: 6px 9px;
+}
 .panel .warn {
   margin: 2px 0;
   padding: 6px 9px;
@@ -235,6 +355,7 @@
   font-weight: 400;
   overflow-wrap: anywhere;
 }
+:host([data-compact]) .lens,
 :host([data-compact]) .bar button {
   width: 24px;
   height: 26px;

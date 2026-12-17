@@ -1,5 +1,18 @@
 @import '../../ui/theme.css';
 
+@import './themes/palettes.css';
+@import './themes/base.css';
+@import './themes/flight.css';
+@import './themes/sunday.css';
+@import './themes/radio.css';
+@import './themes/chat.css';
+@import './themes/tennis.css';
+@import './themes/prism.css';
+
+:root {
+  --radius: 10px;
+  --ring: var(--accent);
+}
 body {
   width: 316px;
   margin: 0;
@@ -7,6 +20,11 @@ body {
   color: var(--ink);
   font: 13px/1.5 var(--font);
   -webkit-font-smoothing: antialiased;
+}
+header {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
 }
 header,
 main,
@@ -76,7 +94,7 @@ h2 {
   margin-left: auto;
   width: 26px;
   height: 26px;
-  margin-right: -5px;
+  margin-right: 0;
   color: var(--icon-off);
   padding: 0;
 }
@@ -93,13 +111,44 @@ h2 {
   flex: none;
   font-variant-numeric: tabular-nums;
 }
+#limit-control {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11px;
+  color: var(--muted);
+  margin-left: auto;
+  margin-right: 12px;
+}
+#recent-limit {
+  appearance: none;
+  background: transparent;
+  accent-color: var(--accent);
+  width: 92px;
+  height: 20px;
+  margin: 0;
+  cursor: pointer;
+}
+#limit-control output {
+  font-variant-numeric: tabular-nums;
+  min-width: 30px;
+  text-align: right;
+}
 #recent-list {
+  --row-height: 57px;
+  max-height: calc(3 * var(--row-height));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scroll-snap-type: y proximity;
   list-style: none;
   margin: 0;
   padding: 0;
 }
 #recent-list li {
-  margin-top: 8px;
+  height: var(--row-height);
+  padding-top: 8px;
+  scroll-snap-align: start;
 }
 .conversation {
   font-size: 13px;
@@ -153,7 +202,7 @@ h2 {
 .track {
   width: 32px;
   height: 19px;
-  background: var(--icon-off);
+  background: color-mix(in srgb, var(--ink) 28%, var(--surface));
   border-radius: 14px;
   padding: 2px;
   transition: background 0.16s;
@@ -161,7 +210,7 @@ h2 {
 .track:after {
   content: '';
   display: block;
-  background: var(--surface);
+  background: var(--thumb, var(--surface));
   border-radius: 50%;
   width: 15px;
   height: 15px;
@@ -169,7 +218,7 @@ h2 {
   transition: transform 0.16s;
 }
 [aria-checked='true'] .track {
-  background: var(--ink);
+  background: var(--accent);
 }
 [aria-checked='true'] .track:after {
   transform: translateX(13px);
@@ -179,16 +228,17 @@ h2 {
   display: flex;
   gap: 2px;
   padding: 2px;
-  border-radius: 10px;
+  border-radius: var(--radius);
   background: var(--subtle);
 }
 #choices .toggle[aria-pressed='true'],
 #appearance label:has(:checked) {
   color: var(--ink);
-  background: var(--surface);
-  box-shadow:
-    0 1px 3px #0002,
-    0 0 0 1px var(--line);
+  background: var(--selected);
+  box-shadow: 0 1px 3px #0001;
+}
+#choices .toggle {
+  border-radius: calc(var(--radius) * 0.78);
 }
 #appearance label {
   position: relative;
@@ -196,7 +246,7 @@ h2 {
   place-items: center;
   width: 34px;
   height: 28px;
-  border-radius: 8px;
+  border-radius: calc(var(--radius) * 0.78);
   cursor: pointer;
   color: var(--muted);
 }
@@ -229,7 +279,7 @@ h2 {
   background: var(--subtle);
   font: inherit;
   font-size: 12px;
-  border-radius: 10px;
+  border-radius: var(--radius);
   border: none;
 }
 #position:focus-visible {
@@ -283,10 +333,10 @@ h2 {
   cursor: pointer;
   padding: 0 9px;
   height: 29px;
-  border-radius: 7px;
+  border-radius: calc(var(--radius) * 0.78);
 }
 .outline {
-  border: 1px solid var(--line);
+  border: 1px solid color-mix(in srgb, var(--ink) 18%, var(--surface));
   background: var(--surface);
   font-size: 12px;
   box-shadow: 0 1px 2px #00000008;
@@ -312,4 +362,133 @@ h2 {
 #export svg {
   width: 14px;
   height: 14px;
+}
+.author {
+  margin-top: 24px;
+  text-align: center;
+  font-size: 11px;
+  color: color-mix(in srgb, var(--muted) 70%, var(--surface));
+}
+.author a {
+  color: inherit;
+  text-decoration: none;
+}
+.author a:hover,
+.author a:focus-visible {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+#recent-limit::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 8px;
+  background: linear-gradient(
+    to right,
+    var(--accent) var(--progress, 0%),
+    color-mix(in srgb, var(--ink) 22%, var(--surface)) 0
+  );
+}
+#recent-limit::-webkit-slider-thumb {
+  appearance: none;
+  background: var(--accent);
+  border-radius: 50%;
+  height: 12px;
+  width: 12px;
+  margin-top: -4px;
+}
+
+#theme-button {
+  anchor-name: --palette;
+  margin-left: auto;
+  background: var(--subtle);
+  color: var(--ink);
+  border-radius: var(--radius);
+  height: 32px;
+  width: 110px;
+  padding: 0 9px;
+  font-size: 12px;
+}
+#theme-button:hover {
+  background: var(--hover);
+}
+#theme-button > svg:last-child {
+  margin-left: auto;
+  color: var(--muted);
+  width: 14px;
+}
+#theme-button :is(img, .mark) {
+  width: 16px;
+  height: 16px;
+}
+#themes {
+  width: 284px;
+  padding: 8px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  box-shadow:
+    0 6px 22px #0002,
+    0 1px 5px #0001;
+  color: var(--ink);
+  font: inherit;
+}
+@supports (position-anchor: --palette) {
+  #themes {
+    position-anchor: --palette;
+    position-try-fallbacks: flip-block;
+    margin: 0;
+    inset: calc(anchor(bottom) + 6px) auto auto 16px;
+  }
+}
+#themes:popover-open {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+}
+#themes button {
+  height: 31px;
+  padding: 0 9px;
+  font-size: 12px;
+  border: 1px solid var(--line);
+  color: var(--ink);
+  background: var(--surface);
+  justify-content: flex-start;
+  border-radius: 8px;
+}
+#themes button[aria-pressed='true'] {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+#themes button:hover {
+  background: var(--hover);
+}
+#themes button:is(:focus-visible, :hover) {
+  outline-color: var(--ink);
+}
+#themes button[aria-pressed='true']::after {
+  content: '';
+  margin-left: auto;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+#themes :is(img, .mark) {
+  width: 21px;
+  height: 21px;
+}
+.mark {
+  color: var(--accent);
+}
+.brand .mark {
+  width: 36px;
+  height: 36px;
+  transition: transform 0.65s cubic-bezier(0.25, 0.95, 0.35, 1.2);
+}
+.scenery {
+  width: 100%;
+  position: absolute;
+  inset: 0;
+  z-index: -1;
 }

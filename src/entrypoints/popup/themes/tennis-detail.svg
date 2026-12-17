@@ -1,0 +1,8 @@
+<svg class="scenery" viewBox="0 0 316 72" fill="none" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+<g transform="skewX(-28)translate(180 -5)" fill="none" stroke="currentColor" stroke-width="1" opacity=".18">
+<rect width="154" height="100"/>
+<path d="M14 0V100M140 0V100M14 55H140M77 0V55M0 70H170"/>
+</g>
+<path d="M2 82Q139 -26 221 25" stroke="currentColor" stroke-width=".95" stroke-dasharray="3 4" opacity=".57"/>
+<circle cx="221" cy="25" r="3.9" fill="currentColor"/>
+</svg>

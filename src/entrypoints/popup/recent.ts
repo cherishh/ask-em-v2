@@ -1,3 +1,4 @@
+import { maxLimit } from '../../shared/retention'
 import { X } from 'lucide'
 import { relativeTime } from '../../shared/conversations'
 import { labels } from '../../shared/model'
@@ -9,6 +10,16 @@ export function setupRecent(failure: (message: string) => void) {
   const section = document.getElementById('recent')!
   const list = document.getElementById('recent-list')!
   const toggle = document.querySelector<HTMLButtonElement>('#recent-toggle')!
+  const control = document.getElementById('limit-control')!
+  const slider = document.querySelector<HTMLInputElement>('#recent-limit')!
+  const output = control.querySelector('output')!
+  slider.max = String(maxLimit)
+  function preview() {
+    const ratio = (slider.valueAsNumber - Number(slider.min)) / (maxLimit - Number(slider.min))
+    slider.style.setProperty('--progress', ratio * 100 + '%')
+    output.value = slider.value + ' 组'
+    slider.setAttribute('aria-valuetext', output.value)
+  }
   let request = 0
   let previous = ''
   let timer = 0
@@ -56,7 +67,7 @@ export function setupRecent(failure: (message: string) => void) {
       },
       'remove-recent',
     )
-    remove.title = '仅从最近对话移除'
+    remove.title = '移除并解除同发关联，保留云端备份'
     remove.append(icon(X))
     destinations.append(remove)
     item.append(heading, destinations)
@@ -64,15 +75,22 @@ export function setupRecent(failure: (message: string) => void) {
   }
 
   async function refresh(
-    action: Extract<Request, { type: 'recent' | 'setRecent' | 'removeRecent' }> = { type: 'recent' },
+    action: Extract<Request, { type: 'recent' | 'setRecent' | 'removeRecent' | 'setRecentLimit' }> = {
+      type: 'recent',
+    },
   ) {
     const current = ++request
     window.clearTimeout(timer)
     try {
-      const { enabled, groups } = await ask<RecentState>(action)
+      const { enabled, groups, limit } = await ask<RecentState>(action)
       if (current !== request) return
+      control.hidden = !enabled
+      if (!slider.matches(':active')) {
+        slider.value = String(limit)
+        preview()
+      }
       toggle.setAttribute('aria-checked', String(enabled))
-      toggle.title = enabled ? '关闭并清空本机最近对话，不影响归档' : '开启后仅记录新的提问'
+      toggle.title = enabled ? '关闭并解除所有本机同发关联，保留云端备份' : '开启后仅保留新的同发对话'
       toggle.disabled = false
       section.hidden = false
       const key = JSON.stringify(groups)
@@ -97,6 +115,8 @@ export function setupRecent(failure: (message: string) => void) {
       if (current === request) failure('无法更新最近对话，请重新打开扩展。')
     }
   }
+  slider.oninput = preview
+  slider.onchange = () => void refresh({ type: 'setRecentLimit', limit: slider.valueAsNumber })
   toggle.onclick = () =>
     void refresh({ type: 'setRecent', enabled: toggle.getAttribute('aria-checked') !== 'true' })
   void refresh()

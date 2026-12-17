@@ -1,8 +1,9 @@
-import { db, forgetRecent, type Attempt } from '../archive/store'
+import { db, libraryStores, prune, retention, type Attempt } from '../archive/store'
 import { groupTitle, nativeTitle, originOf } from '../shared/conversations'
 import { identify, providers, sameThread, siteMatches, type Provider } from '../shared/model'
 import type { RecentState } from '../shared/protocol'
 import { focus, openThread } from './delivery'
+import { parseLimit } from '../shared/retention'
 import { threadKey } from './library'
 
 // Match the current native URL, never the tab that originally delivered the message.
@@ -19,9 +20,6 @@ export async function remember(tab: chrome.tabs.Tab) {
   const tx = store.transaction('groups', 'readwrite')
   const group = await tx.store.get(member.group)
   if (!group || !sameThread(group.members[thread.provider]?.thread, thread)) return
-  // Removed and disabled entries may use the active page's title while displaying
-  // details, but visiting or renaming the page must not save a new history entry.
-  if (!group.activeAt) return { ...group, title }
   if (
     (!group.title || thread.provider === originOf(group) || thread.provider === group.titleFrom) &&
     (group.title !== title || group.titleFrom !== thread.provider)
@@ -62,25 +60,30 @@ function latest(attempts: Attempt[], group: string) {
   return targets
 }
 
-export async function changeRecent(action: { enabled: boolean } | { group: string }) {
-  const tx = (await db).transaction(['groups', 'preferences'], 'readwrite')
-  const groups = tx.objectStore('groups')
-  if ('enabled' in action) await tx.objectStore('preferences').put(action.enabled, 'recentEnabled')
-  for (const group of await groups.index('recent').getAll()) {
-    if ('enabled' in action ? !action.enabled : group.id === action.group)
-      await groups.put(forgetRecent(group), group.id)
+export async function changeRecent(action: { enabled: boolean } | { group: string } | { limit: number }) {
+  const tx = (await db).transaction(libraryStores, 'readwrite')
+  const prefs = tx.objectStore('preferences')
+  if ('enabled' in action) await prefs.put(action.enabled, 'recentEnabled')
+  if ('limit' in action) {
+    if (parseLimit(action.limit) !== action.limit) throw Error('保留数量无效')
+    await prefs.put(action.limit, 'recentLimit')
   }
+  const { enabled, limit } = await retention(tx)
+  const dropped = await prune(tx, enabled ? limit : 0, 'group' in action ? action.group : undefined)
   await tx.done
+  return dropped
 }
 
 export async function recent(): Promise<RecentState> {
   const tx = (await db).transaction(['groups', 'preferences', 'attempts'])
+  const limit = parseLimit(await tx.objectStore('preferences').get('recentLimit'))
   if ((await tx.objectStore('preferences').get('recentEnabled')) === false)
-    return { enabled: false, groups: [] }
+    return { enabled: false, limit, groups: [] }
   const groups = await tx.objectStore('groups').index('recent').getAll()
   const attempts = await tx.objectStore('attempts').getAll()
   return {
     enabled: true,
+    limit,
     groups: groups.reverse().map((g) => {
       const attemptsBySite = latest(attempts, g.id)
       const sites = providers

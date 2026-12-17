@@ -1,0 +1,69 @@
+:root[data-palette='tennis'] {
+  --radius: 6px;
+  & .brand h1 {
+    font:
+      900 italic 32px/0.9 'Helvetica Neue',
+      Arial,
+      sans-serif;
+    letter-spacing: -0.068em;
+    color: var(--accent);
+    transform: skewX(-6deg);
+  }
+  & .brand small,
+  #recent time,
+  .author {
+    font: 10px monospace;
+  }
+  & header {
+    color: var(--accent);
+    background: linear-gradient(125deg, transparent, #b7e3781c);
+  }
+  & header:hover .mark {
+    transform: translateY(-5px) rotate(48deg);
+  }
+  & #recent-list {
+    counter-reset: game;
+  }
+  & #recent-list li {
+    counter-increment: game;
+    padding-left: 32px;
+  }
+  & #recent-list li:before {
+    content: counter(game, decimal-leading-zero);
+    position: absolute;
+    left: 0;
+    top: 10px;
+    font: bold italic 12px monospace;
+    color: var(--accent);
+    border: 1px solid var(--line);
+    padding: 1px 4px;
+    border-radius: 4px;
+  }
+  & #recent-list li:hover:before {
+    background: var(--accent);
+    color: var(--surface);
+  }
+  & #recent-list li + li {
+    border-top: 1px solid var(--line);
+  }
+  & #recent h2 {
+    color: var(--accent);
+    font-weight: 600;
+  }
+  & #export {
+    background: var(--accent);
+    color: var(--surface);
+    border-radius: 18px;
+  }
+  & #appearance label:has(:checked) {
+    background: var(--accent);
+    color: var(--surface);
+  }
+  & .scenery {
+    mask-image: linear-gradient(black 23%, #0003 45% 58%, black 78%);
+  }
+  & footer {
+    background: repeating-linear-gradient(115deg, transparent 0 4px, #818a8210 4px 6px) right bottom/58px 24px
+      no-repeat;
+  }
+}

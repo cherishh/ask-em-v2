@@ -12,7 +12,7 @@ import type {
   Thread,
   Turn,
 } from './model'
-export type RecentState = { enabled: boolean; groups: RecentGroup[] }
+export type RecentState = { enabled: boolean; limit: number; groups: RecentGroup[] }
 export type RecentGroup = {
   id: string
   title: string
@@ -35,6 +35,7 @@ export type Request =
   | { type: 'switch'; thread: Thread; target: Provider; submitId?: string }
   | { type: 'recent' }
   | { type: 'setRecent'; enabled: boolean }
+  | { type: 'setRecentLimit'; limit: number }
   | { type: 'removeRecent'; group: string }
   | { type: 'openRecent'; group: string; target: Provider }
   | { type: 'diagnostic'; entry: Diagnostic }
@@ -48,6 +49,7 @@ export type Status = ArchiveStatus & {
   settings: Settings
   position?: Position
   logCount?: number
+  finishing?: { turn: string; expires: number }[]
   group?: Group
   results?: Partial<Record<Provider, Result>>
 }

@@ -24,14 +24,6 @@ export async function pair(key: string) {
   await chrome.storage.local.set({ archiveKey: key })
   await flush(true)
 }
-export async function remote<T>(path: string): Promise<T | undefined> {
-  const key = await secret()
-  if (!key) return
-  const res = await http(path, key)
-  if (res.status === 404) return
-  if (!res.ok) throw Error('归档连接失败 ' + res.status)
-  return res.json()
-}
 export async function enqueue(path: string, body: Blob, sha: string) {
   const store = await db
   const tx = store.transaction('outbox', 'readwrite')

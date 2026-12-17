@@ -1,5 +1,5 @@
 import { ask } from '../shared/protocol'
-import { norm, sameThread, type Member, type Thread, type Turn } from '../shared/model'
+import { norm, sameThread, type Thread, type Turn } from '../shared/model'
 
 // Never archive a visible row preceding the first explicitly linked turn.
 export function eligible(turns: Turn[], first: string, known: Set<string>) {
@@ -49,10 +49,12 @@ export function history() {
       if (rich.length > 120) rich.splice(0, rich.length - 120)
     } catch {}
   })
-  function sync(member: Member, turns: Turn[], force = false) {
-    if (!current) current = member.thread
-    if (!sameThread(member.thread, current)) return
-    for (const turn of eligible(turns, member.first, known)) {
+  function sync(thread: Thread, turns: Turn[], scope: string | Set<string>, force = false) {
+    if (!current) current = thread
+    if (!sameThread(thread, current)) return
+    const allowed =
+      typeof scope === 'string' ? eligible(turns, scope, known) : turns.filter((t) => scope.has(t.key))
+    for (const turn of allowed) {
       const matches = rich.filter((r) =>
         r.key ? r.key === turn.key : norm(r.question) === norm(turn.question),
       )
@@ -69,13 +71,13 @@ export function history() {
         !norm(turn.answer).includes(norm(match.answer)) &&
         !norm(match.answer).includes(norm(turn.answer))
       ) {
-        save(member, turn, 'page', force)
+        save(thread, turn, 'page', force)
       }
       const data = trusted ? { ...turn, answer: match.answer } : turn
-      save(member, data, trusted ? 'network' : 'page', force)
+      save(thread, data, trusted ? 'network' : 'page', force)
     }
   }
-  function save(member: Member, data: Turn, source: 'page' | 'network', force: boolean) {
+  function save(thread: Thread, data: Turn, source: 'page' | 'network', force: boolean) {
     if (!data.answer && !data.parts.length) return
     const key = source + ':' + data.key
     const version = JSON.stringify(data)
@@ -95,7 +97,7 @@ export function history() {
     pending.delete(key)
     sentAt.set(key, now)
     last.set(key, version)
-    void ask({ type: 'observed', thread: member.thread, turn: data, source }).catch(() => {
+    void ask({ type: 'observed', thread, turn: data, source }).catch(() => {
       last.delete(key)
     })
   }

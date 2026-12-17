@@ -1,0 +1,9 @@
+<svg class="mark" viewBox="0 0 48 48" fill="none" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+<g stroke="currentColor" stroke-width="2.8" stroke-linecap="round">
+<path d="m1 29 7-4m-3 11 10-6M13 40l6-3"/>
+</g>
+<g transform="rotate(36 29 20)">
+<circle cx="29" cy="20" r="16.5" fill="currentColor"/>
+<path d="M17 9q14 10 0 22M41 9Q27 19 41 31" stroke="var(--surface)" stroke-width="2.4"/>
+</g>
+</svg>

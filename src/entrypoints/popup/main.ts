@@ -6,6 +6,7 @@ import { followTheme } from '../../ui/appearance'
 import { icon, providerGroup } from '../../ui/controls'
 import { setupPosition } from './position'
 import { setupRecent } from './recent'
+import { setupThemes } from './themes'
 
 const get = (id: string) => document.getElementById(id)!
 const theme = followTheme(document.documentElement)
@@ -31,6 +32,7 @@ let confirmTimer = 0
 get('version').textContent = 'v' + version
 download.prepend(icon(Download))
 clear.append(icon(Trash2))
+void setupThemes(() => notify('无法读取或保存弹窗主题，请重试。', true))
 void setupPosition(() => notify('无法读取或保存位置，请重试。', true))
 setupRecent((message) => notify(message, true))
 

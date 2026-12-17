@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-palette="graphite">
   <head>
     <meta charset="utf-8" />
     <title>ask'em</title>
@@ -19,6 +19,11 @@
     <section id="recent" aria-labelledby="recent-label" hidden>
       <div class="row">
         <h2 id="recent-label">最近对话</h2>
+        <label id="limit-control" hidden title="保留最近几组对话的历史，方便回看和继续同步">
+          <span>保留</span>
+          <input type="range" id="recent-limit" min="1" step="1" aria-label="最近对话保留组数" />
+          <output for="recent-limit"></output>
+        </label>
         <button
           id="recent-toggle"
           type="button"
@@ -39,6 +44,10 @@
       </section>
       <section class="row">
         <h2 id="appearance-label">外观</h2>
+        <button id="theme-button" type="button" popovertarget="themes" title="弹窗主题" disabled>
+          石墨灰
+        </button>
+        <div id="themes" popover role="group" aria-label="弹窗主题"></div>
         <div id="appearance" role="radiogroup" aria-labelledby="appearance-label">
           <label title="自动 · 跟随网页或系统"
             ><input type="radio" name="appearance" value="auto" aria-label="自动" checked
@@ -87,6 +96,10 @@
         </div>
       </div>
       <p id="feedback" role="status"></p>
+      <p class="author">
+        by <a href="https://tuxi.dev/" target="_blank" rel="noreferrer">Tuxi</a> ·
+        <a href="mailto:one77r@gmail.com">one77r@gmail.com</a>
+      </p>
     </footer>
     <script type="module" src="main.ts"></script>
   </body>

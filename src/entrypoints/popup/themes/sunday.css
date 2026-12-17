@@ -1,0 +1,85 @@
+:root[data-palette='sunday'] {
+  --radius: 4px;
+  & body {
+    background: repeating-linear-gradient(transparent 0 2px, #a9762806 2px 3px), var(--surface);
+  }
+  & header {
+    color: var(--accent);
+    min-height: 67px;
+  }
+  & .brand h1 {
+    font-size: 36px;
+    font-weight: bold;
+    letter-spacing: -0.085em;
+  }
+  & header:hover .mark {
+    transform: translateY(-3px) rotate(-7deg);
+  }
+  & .brand small,
+  #recent time,
+  #count,
+  .author {
+    font-family: ui-monospace, monospace;
+    font-size: 10px;
+  }
+  & #recent {
+    border-top: 3px double var(--accent);
+    margin: 0 16px;
+    padding: 7px 0 10px;
+    counter-reset: entry;
+  }
+  & #recent h2 {
+    font-weight: 700;
+    color: var(--accent);
+  }
+  & #recent-list li {
+    counter-increment: entry;
+    padding-left: 28px;
+  }
+  & #recent-list li:before {
+    content: counter(entry, decimal-leading-zero);
+    position: absolute;
+    left: 0;
+    top: 10px;
+    color: var(--accent);
+    font: italic bold 14px Georgia;
+  }
+  & #recent-list li + li {
+    border-top: 1px dashed var(--line);
+  }
+  & .conversation {
+    font-family: 'Songti SC', 'Noto Serif CJK SC', serif;
+    font-size: 14px;
+    font-weight: 700;
+  }
+  & #position,
+  #choices,
+  #appearance {
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+  & #export {
+    background: transparent;
+    border: 1px solid var(--accent);
+    color: var(--accent);
+    border-radius: 20px;
+    transform: rotate(-3deg);
+  }
+  & #export:hover {
+    transform: rotate(0deg);
+  }
+  & .author:before,
+  & .author:after {
+    content: '✳';
+    color: var(--accent);
+    margin: 0 10px;
+  }
+  & h2 {
+    font-weight: 600;
+  }
+  & .mark {
+    width: 32px;
+  }
+  & #toggle {
+    gap: 4px;
+  }
+}

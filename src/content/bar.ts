@@ -6,9 +6,11 @@ import type { Point, Position, Slot } from '../shared/placement'
 import { button, el, icon, logo, providerGroup } from '../ui/controls'
 import theme from '../ui/theme.css?inline'
 import styles from './bar.css?inline'
+import { glass } from './glass'
 import { placeBar } from './placement'
 
 interface BarState {
+  available: Provider[]
   targets: Provider[]
   group?: Group
   results: Partial<Record<Provider, Result>>
@@ -107,6 +109,7 @@ export function createBar(
   }
   const listeners = new AbortController()
   const { signal } = listeners
+  glass(strip, signal)
   document.addEventListener(
     'keydown',
     (e) => {
@@ -138,19 +141,24 @@ export function createBar(
     const options = providerGroup(others, s.targets, actions.change, '本条同时发给', (p) =>
       s.group?.members[p] ? '原对话' : '新对话',
     )
-    const last = s.group?.last.filter((p) => p !== provider)
+    const last = s.group?.last.filter((p) => s.available.includes(p))
     const shortcut = active
       ? { name: '仅当前页', shape: X, targets: [] }
       : last?.length
         ? { name: '上次组合', shape: BookmarkCheck, targets: last }
-        : { name: '全选', shape: CheckCheck, targets: others }
+        : { name: '全选', shape: CheckCheck, targets: s.available }
     const quick = button(shortcut.name, (event) => actions.change(shortcut.targets, event), 'quick')
     quick.append(icon(shortcut.shape))
-    if (active) quick.title = '取消同发，仅发当前页'
+    quick.disabled = !shortcut.targets.length && !active
+    if (quick.disabled) quick.title = '没有可同发的关联对话'
+    else if (active) quick.title = '取消同发，仅发当前页'
     else if (last?.length) quick.title = '上次 · ' + last.map((p) => labels[p]).join('、')
     updateStatus(s)
     for (const b of options.querySelectorAll('button')) {
       const p = b.dataset.provider as Provider
+      b.disabled = !s.available.includes(p)
+      if (b.disabled)
+        b.title = labels[p] + (s.pending.includes(p) ? ' · 正在建立关联' : ' · 未关联，无法同发')
       const outcome = s.results[p]?.outcome
       if (s.blocked.has(p)) {
         b.dataset.issue = 'waiting'
@@ -213,6 +221,8 @@ export function createBar(
       panel.append(recipients)
     }
     if (s.hint) panel.append(el('div', 'warn', '仍在核对，请勿重复发送。'))
+    if (!s.available.length && !s.pending.length && !s.notice)
+      panel.append(el('div', 'muted', '没有可同发的关联对话。请在新对话中选择站点。'))
     const cloud = el('div', 'archive')
     cloud.append(icon(Cloud), s.archive)
     panel.append(cloud)

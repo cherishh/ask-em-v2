@@ -5,12 +5,14 @@ import { flush, record } from '../archive/cloud'
 import { acceptFiles } from './files'
 import { findGroup, join } from './library'
 import {
+  availableTargets,
   home,
   identify,
   message,
-  providers,
   sameThread,
+  siteMatches,
   sleep,
+  type Group,
   type Intent,
   type Provider,
   type Result,
@@ -58,6 +60,18 @@ export async function openThread(dest: Thread) {
   if (tab?.id) return focus(tab)
   await chrome.tabs.create({ url: dest.url })
 }
+// Another destination may have finished much earlier (e.g. a blocked modal).
+// Refresh its choices as soon as a new member joins, even in a background tab.
+async function refreshPeers(group: Group, joinedTab: number) {
+  const tabs = await chrome.tabs.query({ url: siteMatches })
+  for (const tab of tabs) {
+    if (!tab.id || tab.id === joinedTab || tab.incognito || tab.discarded || !tab.url) continue
+    const thread = identify(tab.url)?.thread
+    if (thread && sameThread(thread, group.members[thread.provider]?.thread))
+      void chrome.tabs.sendMessage(tab.id, { type: 'linked' }).catch(() => {})
+  }
+}
+
 const locks = new Set<string>()
 async function deliver(intent: Intent, a: Attempt, expected?: Thread): Promise<Result> {
   const store = await db
@@ -107,7 +121,8 @@ async function deliver(intent: Intent, a: Attempt, expected?: Thread): Promise<R
               (expected && !sameThread(expected, reply.thread))
             )
               return { outcome: 'uncertain', reason: '会话已切换' }
-            await join(a.group, reply.thread, reply.turn)
+            const updated = await join(a.group, reply.thread, reply.turn)
+            if (!expected && updated.activeAt) void refreshPeers(updated, tab.id).catch(() => {})
             await chrome.tabs
               .sendMessage(tab.id, { type: 'linked', turn: reply.turn, url: reply.thread.url })
               .catch(() => {})
@@ -150,12 +165,20 @@ export async function finish(a: Attempt, result: Result) {
 }
 export async function submit(sourceTab: number, intent: Intent) {
   const { thread, payload } = intent
-  const targets = providers.filter((p) => p !== thread.provider && intent.targets.includes(p))
-  // A newly issued native conversation has no remote membership yet.
-  const existingGroup = await findGroup(thread, !intent.newChat)
-  if (!targets.length && !existingGroup) return
+  // Decide from the composer at submission time. The source already has a
+  // native thread ID by the time its first message reaches the background.
+  const existingGroup = await findGroup(thread)
+  const available = availableTargets(thread.provider, intent.newChat ? undefined : thread, existingGroup)
+  const targets = available.filter((p) => intent.targets.includes(p))
+  const skipped = intent.targets.some((p) => !available.includes(p))
+  const warning = skipped ? '未关联的站点已跳过' : undefined
+  if (!targets.length && !existingGroup) return warning ? { issue: warning } : undefined
   const at = Date.now()
-  const group = await join(existingGroup?.id ?? crypto.randomUUID(), thread, intent.turn, { at, targets })
+  const group = await join(existingGroup?.id ?? crypto.randomUUID(), thread, intent.turn, {
+    at,
+    targets,
+    create: intent.newChat && !existingGroup,
+  })
   void chrome.tabs
     .sendMessage(sourceTab, { type: 'linked', turn: intent.turn, url: thread.url })
     .catch(() => {})
@@ -198,5 +221,5 @@ export async function submit(sourceTab: number, intent: Intent) {
       await finish(a, result)
     }),
   )
-  return { group: await store.get('groups', group.id), issue: intent.issue }
+  return { group: await store.get('groups', group.id), issue: intent.issue ?? warning }
 }

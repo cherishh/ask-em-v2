@@ -154,7 +154,7 @@ export function listen(site: Site, state: CaptureState) {
           }),
         }
         if (unsafePage() || !sameThread(identify(location.href)?.thread, thread)) throw Error('已离开原会话')
-        const result = await ask<{ group: Group; issue?: string } | undefined>({
+        const result = await ask<{ group?: Group; issue?: string } | undefined>({
           type: 'submit',
           intent: { newChat: !page.thread, thread, turn: turn.key, targets, payload, issue },
         })

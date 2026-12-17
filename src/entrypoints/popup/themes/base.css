@@ -1,0 +1,74 @@
+:root[data-palette='graphite'] .logo {
+  filter: saturate(0.8);
+}
+:root[data-palette='classic'] {
+  --radius: 16px;
+  & header {
+    background:
+      linear-gradient(#fffcf508, var(--surface)),
+      repeating-linear-gradient(90deg, #86542408 0 1px, transparent 1px 14px);
+  }
+  & main {
+    background: light-dark(#faf9f5, #312d27);
+  }
+  & [aria-checked='true'] .track {
+    background: light-dark(#309955, #77b28c);
+  }
+  & #appearance label:has(:checked),
+  & #export {
+    color: var(--accent);
+  }
+  & .author a:first-child {
+    color: light-dark(#965831, #da9667);
+  }
+}
+:root:not([data-palette='graphite'], [data-palette='classic']) {
+  & header {
+    min-height: 72px;
+  }
+  & .brand {
+    gap: 6px;
+  }
+  & .brand h1 {
+    font-size: 35px;
+    letter-spacing: -0.06em;
+  }
+  & .brand small {
+    font-size: 10px;
+  }
+  & #toggle {
+    font-size: 11px;
+    gap: 5px;
+  }
+  & #recent-list {
+    --row-height: 59px;
+  }
+  & #recent-list li {
+    position: relative;
+  }
+  & #recent-list li + li {
+    border-top: 1px solid color-mix(in srgb, var(--line) 52%, transparent);
+  }
+  & .destination .logo {
+    transition: transform 0.2s;
+  }
+  & .destination:hover .logo {
+    transform: scale(1.15);
+  }
+  & #choices .toggle:active,
+  & #export:active {
+    transform: translateY(1px);
+  }
+  & #state.paired:before {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--delivered) 12%, transparent);
+  }
+  & #export {
+    background: var(--subtle);
+  }
+  & #export:hover {
+    background: var(--hover);
+  }
+  & .author {
+    margin-top: 16px;
+  }
+}

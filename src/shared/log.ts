@@ -27,7 +27,6 @@ const events = [
   'archive_write',
   'archive_retry',
   'archive_failure',
-  'archive_restore',
   'request_failed',
 ] as const
 export type LogEvent = (typeof events)[number]

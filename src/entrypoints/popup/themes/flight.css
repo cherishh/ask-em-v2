@@ -1,0 +1,66 @@
+:root[data-palette='flight'] {
+  --radius: 14px;
+  & header {
+    background:
+      radial-gradient(ellipse at 70% -50%, #675cee, transparent 65%),
+      linear-gradient(125deg, #263283, #343fb2 62%, #253177);
+    color: #fff6da;
+    --thumb: #273487;
+    --accent: #ffdb75;
+  }
+  & header :is(#toggle, small) {
+    color: #ebeaff;
+  }
+  & .brand h1 {
+    font-style: italic;
+  }
+  & header:hover .mark {
+    transform: rotate(-26deg);
+  }
+  & header:hover .comet {
+    animation: orbit 1.25s ease-out forwards;
+  }
+  & #recent {
+    background: linear-gradient(to bottom, #4b58d026, transparent 70%);
+  }
+  & #recent-list li {
+    padding-left: 19px;
+  }
+  & #recent-list li:before {
+    content: '✦';
+    position: absolute;
+    left: 0;
+    color: var(--accent);
+    font-size: 13px;
+  }
+  & #recent-list li:nth-child(3n + 2):before {
+    color: #a89bf9;
+  }
+  & #recent-list li:nth-child(3n):before {
+    color: #62c8e9;
+  }
+  & #recent-list li:hover:before {
+    transform: rotate(90deg);
+    transition: transform 0.35s;
+  }
+  & footer {
+    background: linear-gradient(135deg, transparent, #574ada29);
+  }
+  & #choices,
+  #appearance,
+  #position,
+  #theme-button {
+    border: 1px solid var(--line);
+  }
+  & #appearance label:has(:checked) {
+    color: var(--accent);
+  }
+  & .scenery {
+    mask-image: linear-gradient(black 23%, #0003 45% 58%, black 78%);
+  }
+}
+@keyframes orbit {
+  to {
+    stroke-dashoffset: -360;
+  }
+}

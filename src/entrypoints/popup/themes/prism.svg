@@ -1,0 +1,13 @@
+<svg class="mark" viewBox="0 0 48 48" fill="none" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+<ellipse cx="24" cy="12" rx="5.7" ry="11" fill="#ed70a1" fill-opacity=".89" transform="rotate(0 24 24)"/>
+<ellipse cx="24" cy="12" rx="5.7" ry="11" fill="#f48866" fill-opacity=".89" transform="rotate(36 24 24)"/>
+<ellipse cx="24" cy="12" rx="5.7" ry="11" fill="#ffb34b" fill-opacity=".89" transform="rotate(72 24 24)"/>
+<ellipse cx="24" cy="12" rx="5.7" ry="11" fill="#b6cf48" fill-opacity=".89" transform="rotate(108 24 24)"/>
+<ellipse cx="24" cy="12" rx="5.7" ry="11" fill="#57c597" fill-opacity=".89" transform="rotate(144 24 24)"/>
+<ellipse cx="24" cy="12" rx="5.7" ry="11" fill="#43bccc" fill-opacity=".89" transform="rotate(180 24 24)"/>
+<ellipse cx="24" cy="12" rx="5.7" ry="11" fill="#5399fa" fill-opacity=".89" transform="rotate(216 24 24)"/>
+<ellipse cx="24" cy="12" rx="5.7" ry="11" fill="#886df5" fill-opacity=".89" transform="rotate(252 24 24)"/>
+<ellipse cx="24" cy="12" rx="5.7" ry="11" fill="#b363dc" fill-opacity=".89" transform="rotate(288 24 24)"/>
+<ellipse cx="24" cy="12" rx="5.7" ry="11" fill="#e265c6" fill-opacity=".89" transform="rotate(324 24 24)"/>
+<circle cx="24" cy="24" r="5.3" fill="var(--surface)"/>
+</svg>

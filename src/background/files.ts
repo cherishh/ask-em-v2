@@ -38,6 +38,10 @@ export async function readChunk(tab: number, id: string, sha: string, offset: nu
 export async function cleanup() {
   const store = await db
   const before = Date.now() - 3600000
+  const tx = store.transaction('captures', 'readwrite')
+  for (const key of await tx.store.index('expires').getAllKeys(IDBKeyRange.upperBound(Date.now())))
+    await tx.store.delete(key)
+  await tx.done
   for (const key of await store.getAllKeys('files')) {
     if ((await store.get('files', key))!.created < before) await store.delete('files', key)
   }

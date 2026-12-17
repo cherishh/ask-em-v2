@@ -63,6 +63,13 @@ export type Group = {
   title?: string
   titleFrom?: Provider
 }
+// Only a blank composer can start a new destination. A missing or stale
+// membership on an existing thread must never fall back to a provider home.
+export function availableTargets(provider: Provider, thread?: Thread, group?: Group) {
+  if (thread && !sameThread(thread, group?.members[provider]?.thread)) return []
+  return providers.filter((p) => p !== provider && (!thread || !!group?.members[p]?.thread))
+}
+
 export type Packet = { id: string; text: string; files: FileRef[] }
 export type Intent = {
   newChat: boolean

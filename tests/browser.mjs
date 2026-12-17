@@ -35,11 +35,13 @@ const spki = createHash('sha256')
   .digest('base64')
 // Fake archive in the hermetic HTTPS server. No production key or account is used.
 const archive = new Map()
+const routingReads = []
 const credential = '7'.repeat(64)
 let blocked = true
 async function cloud(req, res) {
   const url = new URL(req.url, 'https://localhost')
   const key = url.pathname.slice(1)
+  if (req.method === 'GET' && key !== 'health') routingReads.push(key)
   if (req.headers.authorization !== 'Bearer ' + credential) {
     res.writeHead(401)
     res.end()
@@ -214,6 +216,22 @@ async function iconBar(p) {
   assert.equal(await bar.getAttribute('aria-label'), '仅当前页')
   const gpt = action(p, 'ChatGPT')
   assert.equal(await gpt.getAttribute('aria-description'), '同发给 ChatGPT · 新对话')
+  const lens = bar.locator('.lens')
+  const aligned = async (target) => {
+    const rect = await lens.boundingBox()
+    const btn = await target.boundingBox()
+    return Math.abs(rect.x - btn.x) < 0.1 && Math.abs(rect.y - btn.y) < 0.1
+  }
+  await check(
+    () => bar.evaluate((el) => getComputedStyle(el).backdropFilter.includes('#askem-bevel')),
+    'missing glass filter',
+  )
+  await gpt.hover()
+  await check(() => aligned(gpt), 'hover lens missed the first icon')
+  await bar.locator('.more').hover()
+  await check(() => aligned(bar.locator('.more')), 'hover lens missed the menu')
+  await p.mouse.move(0, 0)
+  await p.emulateMedia({ reducedMotion: 'reduce' })
   await gpt.focus()
   await p.keyboard.press('Space')
   assert.equal(await gpt.getAttribute('aria-pressed'), 'true')
@@ -221,6 +239,9 @@ async function iconBar(p) {
   assert.equal(await gpt.locator('.logo').evaluate((e) => getComputedStyle(e).opacity), '1')
   assert.equal(await gpt.evaluate((e) => e === e.getRootNode().activeElement), true)
   assert.equal(await width(), initial)
+  assert.ok(await aligned(gpt))
+  assert.equal(await bar.evaluate((el) => el.getAnimations({ subtree: true }).length), 0)
+  await p.emulateMedia({ reducedMotion: 'no-preference' })
   await action(p, '仅当前页').click()
   assert.ok(await p.locator('[role=textbox]').evaluate((e) => e === document.activeElement))
   await action(p, '全选').click()
@@ -255,6 +276,34 @@ async function send(p, text, files = false) {
   }
   await ed.fill(text)
   await ed.press('Enter')
+}
+async function popupThemes(popup) {
+  const trigger = popup.locator('#theme-button')
+  const picker = popup.getByRole('group', { name: '弹窗主题' })
+  const choose = async (name) => {
+    await trigger.click()
+    assert.equal(await picker.getByRole('button').count(), 8)
+    await picker.getByRole('button', { name, exact: true }).click()
+    assert.equal(await trigger.innerText(), name)
+    assert.equal(await picker.isVisible(), false)
+  }
+  assert.equal(await trigger.innerText(), '石墨灰')
+  const settings = () => popup.evaluate(async () => (await chrome.storage.local.get('settings')).settings)
+  const before = await settings()
+  for (const name of ['经典', '夜航', '星期日刊', '调频电台', '七嘴八舌', '发球局', '万花筒']) {
+    await choose(name)
+    assert.equal(await popup.locator('.brand .mark').count(), name === '经典' ? 0 : 1)
+    assert.equal(
+      await popup.locator('#recent-list').evaluate((el) => el.scrollWidth === el.clientWidth),
+      true,
+    )
+  }
+  await popup.reload()
+  await popup.getByRole('button', { name: '弹窗主题 · 万花筒' }).waitFor({ timeout: 4000 })
+  assert.deepEqual(await settings(), before)
+  await choose('石墨灰')
+  assert.equal(await popup.locator('header svg').count(), 0)
+  console.log('PASS eight popup themes, persistence and independent appearance settings')
 }
 async function recentConversations(popup) {
   simulateColdGemini = false
@@ -303,6 +352,8 @@ async function recentConversations(popup) {
     const { value } = await popup.evaluate(() => chrome.runtime.sendMessage({ type: 'logs' }))
     return value.some((e) => e.event === 'source_failed' && e.reason === 'source_changed')
   }, 'missing navigation diagnostic')
+  assert.equal(await button(tab, 'claude').isDisabled(), true)
+  assert.equal(await button(tab, 'chatgpt').isEnabled(), true)
   assert.equal(await tab.locator('#askem-2 .warn').count(), 0, 'stale error')
   assert.equal(await tab.locator('#askem-2 .bar').getAttribute('data-state'), 'idle')
   assert.equal((await sent(art.source)).length, 1)
@@ -364,6 +415,7 @@ async function recentPrivacy(popup, art, song) {
       db.close()
       return {
         members: groups.flatMap((g) => Object.values(g.members).map((m) => m.thread.id)).sort(),
+        total: groups.length,
         saved: groups
           .filter((g) => g.activeAt || g.title || g.titleFrom)
           .map((g) => g.id)
@@ -384,35 +436,81 @@ async function recentPrivacy(popup, art, song) {
   await popup.reload()
   await toggle.waitFor({ timeout: 4000 })
   assert.deepEqual(await rows.evaluateAll((els) => els.map((el) => el.dataset.group)), [ids[0], ids[2]])
-  assert.deepEqual(await read(), { members: initial.members, saved: [ids[0], ids[2]].sort() })
+  const removed = await read()
+  assert.equal(removed.total, 2)
+  assert.equal(removed.members.length, initial.members.length - 2)
+  assert.deepEqual(removed.saved, [ids[0], ids[2]].sort())
+  await check(() => button(song, 'gemini').isDisabled(), 'open tab kept removed destinations')
+  const slider = popup.getByRole('slider', { name: '最近对话保留组数' })
+  assert.equal(await slider.inputValue(), '3')
+  await slider.press('Home')
+  await check(async () => (await rows.count()) === 1, 'shrinking the limit kept older rows')
+  await slider.press('End')
+  await check(
+    async () =>
+      (await popup.evaluate(
+        async () => (await chrome.runtime.sendMessage({ type: 'recent' })).value.limit,
+      )) === 99,
+    'maximum not persisted',
+  )
+  await popup.reload()
+  await slider.waitFor()
+  assert.equal(await slider.inputValue(), '99')
+  assert.equal(await rows.count(), 1, 'increasing limit resurrected groups')
   await toggle.click()
   await check(async () => (await rows.count()) === 0, 'recent list was not cleared')
   await popup.reload()
   await toggle.waitFor({ timeout: 4000 })
   assert.equal(await toggle.getAttribute('aria-checked'), 'false')
-  await send(art, 'archive with recent disabled')
-  await check(
-    () =>
-      [...archive].some(
-        ([k, b]) =>
-          k.includes('/broadcasts/') && JSON.parse(b).payload.text === 'archive with recent disabled',
-      ),
-    'archive paused with recent',
-  )
-  assert.deepEqual(await read(), { members: initial.members, saved: [] })
+  await check(() => button(art, 'gemini').isDisabled(), 'disable did not unlink current tab')
+  await send(art, 'private after unlink')
+  const source = await ctx.newPage()
+  await source.goto('https://chatgpt.com/')
+  await button(source, 'claude').click()
+  await send(source, 'one shot while disabled')
+  const answers = (q) =>
+    [...archive].filter(([k, v]) => k.includes('/messages/') && JSON.parse(v).turn.question === q)
+  await check(() => answers('one shot while disabled').length === 2, 'one-shot answers not saved')
+  assert.equal(answers('private after unlink').length, 0)
+  assert.deepEqual(await read(), { members: [], saved: [], total: 0 })
+  assert.equal(await button(source, 'claude').isDisabled(), true)
   await toggle.click()
   await check(async () => (await toggle.getAttribute('aria-checked')) === 'true', 'cannot restart recording')
   assert.equal(await rows.count(), 0)
-  await send(art, 'first new follow-up')
-  await check(async () => (await read()).saved.length === 1, 'new activity not recorded')
-  await popup.reload()
-  await toggle.waitFor({ timeout: 4000 })
-  assert.equal(await rows.count(), 1)
-  assert.equal(await rows.first().getAttribute('data-group'), ids[0])
-  await rows.first().locator('.remove-recent').click()
-  await check(async () => (await rows.count()) === 0, 'cannot remove final entry')
-  assert.equal(await toggle.getAttribute('aria-checked'), 'true')
-  console.log('PASS recent retention cap, no backfill, disable and clear, memberships and archive preserved')
+  await send(art, 'old thread after re-enable')
+  await check(
+    async () => (await sent(art)).some((t) => t.q === 'old thread after re-enable'),
+    'native submit failed',
+  )
+  assert.equal((await read()).total, 0)
+  console.log('PASS recent cap, slider, unlink, no backfill, one-shot archive and re-enable')
+}
+async function removedInFlight(popup) {
+  const source = await ctx.newPage()
+  await source.goto('https://claude.ai/new')
+  await button(source, 'manus').click()
+  const previous = new Set(ctx.pages())
+  const question = 'unlink pending'
+  await send(source, question)
+  await source.locator('#askem-2 [data-provider=manus][data-issue=waiting]').waitFor({ timeout: 6000 })
+  const manus = ctx.pages().find((p) => !previous.has(p) && p.url().startsWith('https://manus.im/'))
+  const recent = () =>
+    popup.evaluate(async () => (await chrome.runtime.sendMessage({ type: 'recent' })).value.groups)
+  const [group] = await recent()
+  const result = await popup.evaluate(
+    (group) => chrome.runtime.sendMessage({ type: 'removeRecent', group }),
+    group.id,
+  )
+  assert.ok(result.ok)
+  await manus.evaluate(() => document.querySelector('#overlay').remove())
+  const replies = () =>
+    [...archive].filter(([k, v]) => k.includes('/messages/') && JSON.parse(v).turn.question === question)
+  await check(() => replies().length === 2, 'late target failed to archive after unlink', 12000)
+  assert.ok(replies().every(([, v]) => JSON.parse(v).group === group.id))
+  assert.deepEqual(await recent(), [])
+  await check(() => button(manus, 'claude').isDisabled(), 'late target restored a link')
+  assert.equal(await button(source, 'manus').isDisabled(), true)
+  console.log('PASS late delivery archived without recreating a deleted group')
 }
 async function renamedClaudeImage(popup) {
   const source = await ctx.newPage()
@@ -502,6 +600,7 @@ async function extendedSites(worker) {
   assert.equal(await warning.getAttribute('aria-description'), 'Manus · 等待关闭弹窗')
   await check(async () => (await sent(deep)).length === 1, 'sibling blocked')
   assert.equal((await sent(manus)).length, 0)
+  await check(() => button(deep, 'manus').isDisabled(), 'unconfirmed Manus should be unavailable')
   assert.equal(await manus.locator('.tiptap').innerText(), '')
   assert.equal(await manus.locator('#files > *').count(), 0)
   await action(source, '投递和归档').click()
@@ -531,6 +630,7 @@ async function extendedSites(worker) {
     overlay.firstChild.onclick = () => overlay.remove()
     document.body.append(overlay)
   })
+  await check(() => button(deep, 'manus').isEnabled(), 'background peer missed the late Manus association')
   await deep.bringToFront()
   await button(deep, 'manus').click()
   await send(deep, 'from DeepSeek', true)
@@ -661,6 +761,10 @@ try {
   await solo.goto('https://chatgpt.com/')
   await button(solo, 'claude').waitFor()
   await send(solo, 'unrelated private conversation')
+  await solo.locator('#askem-2 .bar .quick:disabled').waitFor({ timeout: 4500 })
+  assert.equal(await solo.locator('#askem-2 .bar .toggle:disabled').count(), 4)
+  await action(solo, '投递和归档').click()
+  assert.match(await solo.locator('#askem-2 .panel').textContent(), /没有可同发的关联对话/)
   await solo.close()
   const source = await ctx.newPage()
   await source.goto('https://claude.ai/new')
@@ -707,10 +811,18 @@ try {
   assert.equal(pages().length, 3)
   assert.equal((await sent(g)).length, 3)
   await m.bringToFront()
+  assert.equal(await button(m, 'chatgpt').isEnabled(), true)
+  assert.equal(await button(m, 'claude').isEnabled(), true)
+  for (const provider of ['deepseek', 'manus']) {
+    const target = button(m, provider)
+    assert.ok(await target.isDisabled())
+    assert.match(await target.getAttribute('aria-description'), /未关联/)
+  }
   const lastTip = await action(m, '上次组合').getAttribute('aria-description')
   assert.match(lastTip, /ChatGPT/)
   assert.match(lastTip, /Claude/)
   await action(m, '上次组合').click()
+  assert.equal(await m.locator('#askem-2 .bar .toggle[aria-pressed=true]').count(), 2)
   await send(m, 'reverse via Gemini')
   await check(async () => (await sent(source)).length === 3 && (await sent(g)).length === 4, 'reverse failed')
   await wait(800)
@@ -805,39 +917,19 @@ try {
   await popup.getByText('0 条', { exact: true }).waitFor({ timeout: 4000 })
   assert.equal(await popup.locator('#state').textContent(), '已配对')
   console.log('PASS sanitized Chrome download and log-only clear', entries.length)
-  // Verify that another profile can reconstruct the group exclusively from cloud objects.
-  await worker.evaluate(async () => {
-    const db = await new Promise((resolve) => {
-      const r = indexedDB.open('askem-2')
-      r.onsuccess = () => resolve(r.result)
-    })
-    const tx = db.transaction(['groups', 'members'], 'readwrite')
-    tx.objectStore('members').clear()
-    tx.objectStore('groups').clear()
-    await new Promise((resolve) => {
-      tx.oncomplete = resolve
-    })
-    db.close()
-  })
-  await source.locator('#askem-2 .more').click()
-  await check(async () => (await source.locator('.panel button').count()) === 2, 'cloud restore')
-  await check(
-    async () =>
-      await worker.evaluate(async () => {
-        const db = await new Promise((resolve) => {
-          const r = indexedDB.open('askem-2')
-          r.onsuccess = () => resolve(r.result)
-        })
-        const r = db.transaction('members').objectStore('members').count()
-        return new Promise((resolve) => {
-          r.onsuccess = () => {
-            db.close()
-            resolve(r.result === 3)
-          }
-        })
-      }),
-    'missing remote membership',
+  // Clearing local routing never triggers any remote membership lookup.
+  assert.equal(
+    [...archive.keys()].some((k) => k.includes('/members/') || k.endsWith('/membership')),
+    false,
   )
+  const removed = await popup.evaluate(async () => {
+    const recent = await chrome.runtime.sendMessage({ type: 'recent' })
+    return chrome.runtime.sendMessage({ type: 'removeRecent', group: recent.value.groups[0].id })
+  })
+  assert.equal(removed.value.groups.length, 0)
+  await source.locator('#askem-2 .more').click()
+  await check(() => button(source, 'gemini').isDisabled(), 'deleted group restored from backup')
+  assert.equal(await source.locator('#askem-2 .group-title').count(), 0)
   assert.equal((await sent(g)).length, 4)
   assert.equal((await sent(source)).length, 4)
   assert.equal((await sent(m)).length, 3)
@@ -877,17 +969,22 @@ try {
     p.locator(selector).evaluate((el) => getComputedStyle(el).backgroundColor)
   const light = 'rgb(255, 255, 255)',
     dark = 'rgb(10, 10, 10)'
-  const expectBar = (color) =>
-    check(async () => (await theme(m, '.bar')) === color, 'unexpected bar theme ' + color, 4000)
+  const expectBar = async (color) => {
+    const tint = color === dark ? 'rgba(48, 48, 50, 0.66)' : 'rgba(255, 255, 255, 0.59)'
+    await check(async () => (await theme(m, '.bar')) === tint, 'unexpected bar theme ' + color, 4000)
+    const halo = await m.locator('.bar .light span').evaluate((e) => getComputedStyle(e).backgroundImage)
+    assert.equal(halo.includes('22px 16px'), color === dark)
+  }
   const expectPopup = async (color) => {
-    await check(async () => (await theme(popup, 'body')) === color, 'unexpected popup theme', 4000)
+    const surface = color === light ? 'rgb(246, 246, 246)' : 'rgb(41, 41, 42)'
+    await check(async () => (await theme(popup, 'body')) === surface, 'unexpected popup theme', 4000)
     assert.equal(await popup.locator('.brand').evaluate((e) => getComputedStyle(e).display), 'flex')
     assert.equal(await theme(popup, 'main section:first-child h2'), 'rgba(0, 0, 0, 0)')
-    const track = color === light ? 'rgb(23, 23, 23)' : 'rgb(237, 237, 237)'
+    const track = color === light ? 'rgb(99, 99, 104)' : 'rgb(167, 168, 171)'
     await check(async () => (await theme(popup, '#toggle .track')) === track, 'unexpected switch theme')
     assert.equal(
       await popup.locator('#toggle .track').evaluate((e) => getComputedStyle(e, '::after').backgroundColor),
-      color,
+      surface,
     )
   }
   await m.emulateMedia({ colorScheme: 'dark' })
@@ -898,6 +995,8 @@ try {
   await expectBar(dark)
   await popup.emulateMedia({ colorScheme: 'dark' })
   await expectPopup(dark)
+  await popupThemes(popup)
+  await expectBar(dark)
   await popup.getByRole('radio', { name: '浅色' }).check()
   await expectPopup(light)
   await expectBar(light)
@@ -944,6 +1043,8 @@ try {
   assert.ok(steps.some((e) => e.event === 'result' && e.outcome === 'confirmed'))
   await extendedSites(worker)
   await recentConversations(popup)
+  await removedInFlight(popup)
+  assert.deepEqual(routingReads, [])
   await renamedClaudeImage(popup)
   assert.deepEqual(errors, [])
   console.log('PASS MV3 simulated sites', queue)

@@ -1,97 +1,81 @@
-import { log } from './log'
-import { db, forgetRecent, recentLimit } from '../archive/store'
-import { record, remote, secret } from '../archive/cloud'
-import {
-  identify,
-  sameThread,
-  norm,
-  providers,
-  sha256,
-  type Group,
-  type Member,
-  type Provider,
-  type Thread,
-  type Turn,
-} from '../shared/model'
+import { db, libraryStores, prune, retention } from '../archive/store'
+import { record } from '../archive/cloud'
+import { sameThread, norm, sha256, type Group, type Provider, type Thread, type Turn } from '../shared/model'
 
 export const threadKey = (thread: Thread) =>
   sha256(thread.provider + '|' + new URL(thread.url).pathname.replace(/\/$/, ''))
-export async function findGroup(thread: Thread, fetchMissing = true): Promise<Group | undefined> {
-  const store = await db
+
+export const linksChanged = new EventTarget()
+
+export async function findGroup(thread: Thread): Promise<Group | undefined> {
   const key = await threadKey(thread)
-  const cached = await store.get('members', key)
-  if (cached) return store.get('groups', cached.group)
-  if (!fetchMissing || !(await secret())) return
-  const member = await remote<Member>('threads/' + key + '/membership')
-  if (!member) return
-  if (!sameThread(thread, member.thread) || !sameThread(identify(member.thread.url)?.thread, member.thread))
-    throw Error('归档中的对话不匹配')
-  const prefix = 'groups/' + member.group + '/members/'
-  const list = await remote<{ keys: string[] }>('list?prefix=' + encodeURIComponent(prefix))
-  const peers = await Promise.all((list?.keys ?? []).map((path) => remote<Member>(path)))
-  const members: Group['members'] = {}
-  for (const m of [...peers, member]) {
-    if (!m || m.group !== member.group || !sameThread(identify(m.thread.url)?.thread, m.thread)) continue
-    members[m.thread.provider] = m
-    await store.put('members', m, await threadKey(m.thread))
-  }
-  const group: Group = {
-    id: member.group,
-    members,
-    last: providers.filter((p) => members[p]),
-  }
-  await store.put('groups', group, group.id)
-  void log({ event: 'archive_restore', provider: thread.provider, count: group.last.length })
-  return group
+  const tx = (await db).transaction(['members', 'groups'])
+  const member = await tx.objectStore('members').get(key)
+  if (!member || !sameThread(member.thread, thread)) return
+  return tx.objectStore('groups').get(member.group)
 }
+
+// Exact turns can finish even if their group is removed while the answer streams.
+// No site URL, title or set of peers is exposed to routing through these records.
+export async function finishing(thread: Thread) {
+  const key = await threadKey(thread)
+  const range = IDBKeyRange.bound([key], [key, []])
+  const captures = (await db).transaction('captures').store
+  const turns = []
+  for (let c = await captures.openCursor(range); c; c = await c.continue()) {
+    if (c.value.expires > Date.now()) turns.push({ turn: c.key[1], expires: c.value.expires })
+  }
+  return turns
+}
+
 export async function join(
   groupId: string,
   thread: Thread,
   turn: string,
-  submission?: { at: number; targets: Provider[] },
+  submission?: { at: number; targets: Provider[]; create: boolean },
 ) {
-  const store = await db
   const key = await threadKey(thread)
-  const tx = store.transaction(['members', 'groups', 'preferences'], 'readwrite')
+  const tx = (await db).transaction(libraryStores, 'readwrite')
   const groups = tx.objectStore('groups')
   const old = await tx.objectStore('members').get(key)
-  const group: Group = (await groups.get(groupId)) ?? { id: groupId, members: {}, last: [] }
+  const existing = await groups.get(groupId)
+  const group: Group = existing ?? { id: groupId, members: {}, last: [] }
   if (
     (old && old.group !== groupId) ||
-    (group.members[thread.provider]?.thread.id && group.members[thread.provider]?.thread.id !== thread.id)
-  ) {
+    (group.members[thread.provider] && !sameThread(group.members[thread.provider]?.thread, thread))
+  )
     throw Error('对话关联冲突')
-  }
-  const member: Member = old ?? { group: groupId, thread, first: turn }
+  const { enabled, limit } = await retention(tx)
+  const persist = enabled && (existing || submission?.create)
+  // A follow-up that lost its link before dispatch must not open new destinations.
+  if (submission && !submission.create && !existing) throw Error('关联已移除，未同发')
+  const member = old ?? { group: groupId, thread, first: turn }
   group.members[thread.provider] = member
   if (submission) {
     group.primary ??= Object.values(group.members)[0]?.thread.provider
-    if ((await tx.objectStore('preferences').get('recentEnabled')) !== false) {
-      // Evict on write, never at render time. Removing a row cannot reveal an older chat.
-      const recent = await groups.index('recent').getAll()
-      if (!group.activeAt && recent.length >= recentLimit) {
-        const oldest = recent[0]!
-        await groups.put(forgetRecent(oldest), oldest.id)
-      }
-      group.activeAt = submission.at
-    }
     if (submission.targets.length) group.last = [thread.provider, ...submission.targets]
+    if (persist) group.activeAt = submission.at
   }
-  await tx.objectStore('members').put(member, key)
-  await groups.put(group, groupId)
+  let dropped = 0
+  if (persist) {
+    if (!existing) dropped = await prune(tx, limit - 1)
+    await tx.objectStore('members').put(member, key)
+    await groups.put(group, groupId)
+  }
+  await tx.objectStore('captures').put({ archive: groupId, expires: Date.now() + 3600000 }, [key, turn])
   await tx.done
-  if (!old) {
-    await record('threads/' + key + '/membership', member)
-    await record('groups/' + groupId + '/members/' + key, member)
-  }
+  if (dropped) linksChanged.dispatchEvent(new Event('change'))
   return group
 }
 
 export async function saveTurn(thread: Thread, turn: Turn, source: 'network' | 'page') {
+  if (!turn.key || (!norm(turn.answer) && !turn.parts.length)) return
   const key = await threadKey(thread)
-  const member = await (await db).get('members', key)
-  if (!member || !turn.key || (!norm(turn.answer) && !turn.parts.length)) return
+  const store = await db
+  const member = await store.get('members', key)
+  const capture = !member && (await store.get('captures', [key, turn.key]))
+  const group = member?.group ?? (capture && capture.expires > Date.now() ? capture.archive : undefined)
+  if (!group) return
   const revision = await sha256(JSON.stringify({ turn, source }))
-  const path = 'threads/' + key + '/messages/' + revision
-  await record(path, { thread, group: member.group, source, turn, revision })
+  await record('threads/' + key + '/messages/' + revision, { thread, group, source, turn, revision })
 }

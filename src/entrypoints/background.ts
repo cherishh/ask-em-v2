@@ -3,7 +3,7 @@ import { reasonCode } from '../shared/log'
 import { defineBackground } from 'wxt/utils/define-background'
 import { db } from '../archive/store'
 import { archiveHealth, flush, pair, progress } from '../archive/cloud'
-import { findGroup, saveTurn } from '../background/library'
+import { findGroup, finishing, linksChanged, saveTurn } from '../background/library'
 import { changeRecent, openRecent, recent, refreshTitles, remember, watchTitles } from '../background/recent'
 import { finish, submit, switchTo } from '../background/delivery'
 import { stage, readChunk, cleanup } from '../background/files'
@@ -33,8 +33,8 @@ async function receive(req: Request, sender: chrome.runtime.MessageSender) {
   const trusted = sender.url?.startsWith(chrome.runtime.getURL(''))
   if (trusted) {
     if (req.type === 'recent') return recent()
-    if (req.type === 'setRecent' || req.type === 'removeRecent') {
-      await changeRecent(req)
+    if (req.type === 'setRecent' || req.type === 'removeRecent' || req.type === 'setRecentLimit') {
+      if (await changeRecent(req)) await refreshTabs()
       return recent()
     }
     if (req.type === 'openRecent') return openRecent(req.group, req.target)
@@ -75,7 +75,8 @@ async function receive(req: Request, sender: chrome.runtime.MessageSender) {
         : undefined
     if (group && current) group = (await remember(current)) ?? group
     const { position } = await chrome.storage.local.get('position')
-    return { settings: prefs, position, group, ...(await progress()) }
+    const remaining = prefs.enabled && req.thread && !group ? await finishing(req.thread) : undefined
+    return { settings: prefs, position, group, finishing: remaining, ...(await progress()) }
   }
   if (!prefs.enabled) throw Error('已暂停')
   switch (req.type) {
@@ -143,6 +144,7 @@ async function recover() {
 }
 export default defineBackground(() => {
   watchTitles()
+  linksChanged.addEventListener('change', () => void refreshTabs())
   archiveHealth.addEventListener('change', async () => {
     await refreshTabs({ type: 'archiveChanged', archive: await progress() })
   })

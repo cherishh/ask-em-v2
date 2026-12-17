@@ -1,0 +1,132 @@
+:root[data-palette='radio'] {
+  --radius: 5px;
+  & header {
+    background:
+      linear-gradient(#fff1, transparent), repeating-linear-gradient(#00000008 0 1px, transparent 1px 3px);
+    box-shadow: inset 0 -1px #0005;
+  }
+  & .brand h1 {
+    font:
+      900 31px/0.96 'Helvetica Neue',
+      Arial,
+      sans-serif;
+    letter-spacing: -2.2px;
+  }
+  & .brand {
+    padding-bottom: 11px;
+  }
+  & .brand small {
+    position: absolute;
+    left: 58px;
+    bottom: 10px;
+    font: 10px monospace;
+    letter-spacing: 0.09em;
+  }
+  & .mark {
+    width: 34px;
+  }
+  & .meter {
+    position: absolute;
+    left: 118px;
+    bottom: 10px;
+    width: 72px;
+    background: #231e19;
+    border: 1px solid #0009;
+    border-radius: 2px;
+  }
+  & header:hover .meter {
+    animation: vu 0.45s steps(4) infinite alternate;
+  }
+  & #toggle {
+    font: 10px monospace;
+    letter-spacing: 0.06em;
+  }
+  & .track {
+    border-radius: 4px;
+    box-shadow: inset 0 1px 3px #0007;
+  }
+  & .track:after {
+    border-radius: 2px;
+    background: linear-gradient(90deg, #ccc, #fff 22%, #cbc9c4 45%, #a4a4a3 50%, #faf8f3 60%, #c6c6c6);
+    box-shadow: 1px 2px 2px #0005;
+  }
+  & #recent {
+    background: #17181a;
+    --ink: #e4e6dd;
+    --muted: #a9aaa5;
+    --line: #454647;
+    --accent: #ff753c;
+    --surface: #17181a;
+    --hover: #363739;
+    color: var(--ink);
+    margin: 0 8px 7px;
+    padding: 9px 9px;
+    border: 1px solid #141414;
+    border-radius: 6px;
+    box-shadow:
+      inset 0 3px 9px #0007,
+      0 1px #fff4;
+  }
+  & #recent h2 {
+    color: var(--accent);
+  }
+  & #recent time,
+  #count,
+  .author {
+    font: 10px monospace;
+  }
+  & #recent-limit::-webkit-slider-thumb {
+    width: 6px;
+    height: 14px;
+    border-radius: 1px;
+    margin-top: -5px;
+    box-shadow: 0 0 6px #ef742788;
+  }
+  & #recent-list li + li {
+    border-top: 1px dashed #424343;
+  }
+  & #choices,
+  #appearance,
+  #position,
+  #theme-button {
+    background: var(--subtle);
+    box-shadow: inset 0 2px 4px #0005;
+    padding-block: 3px;
+  }
+  & #choices .toggle[aria-pressed='true'],
+  & #appearance label:has(:checked),
+  & #export {
+    background: linear-gradient(#ffffff14, transparent), var(--selected);
+    box-shadow:
+      0 2px 2px #0006,
+      inset 0 1px #fff4;
+  }
+  & #choices .toggle[aria-pressed='true']:after {
+    content: '';
+    position: absolute;
+    width: 6px;
+    height: 2px;
+    top: 2px;
+    right: 3px;
+    background: var(--accent);
+    border-radius: 9px;
+    box-shadow: 0 0 3px var(--accent);
+  }
+  & #choices .toggle {
+    position: relative;
+  }
+  & #state.paired:before {
+    box-shadow: 0 0 5px var(--delivered);
+  }
+}
+@keyframes vu {
+  0% {
+    clip-path: inset(0 0 0 0);
+  }
+  40% {
+    clip-path: inset(0 23% 0 0);
+  }
+  100% {
+    clip-path: inset(0 42% 0 0);
+  }
+}

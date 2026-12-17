@@ -1,0 +1,146 @@
+import { el } from '../ui/controls'
+
+// Only the outer 4.5 CSS pixels refract. The two channels encode how far
+// to sample toward the capsule's center line, with 50% gray meaning no shift.
+function displacement(width: number, height: number) {
+  const canvas = el('canvas')
+  const w = (canvas.width = 2 * width)
+  const h = (canvas.height = 2 * height)
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return
+  const pixels = ctx.createImageData(w, h)
+  const radius = h / 2
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const dx = x + 0.5 - Math.min(w - radius, Math.max(radius, x + 0.5))
+      const dy = y + 0.5 - radius
+      const distance = Math.hypot(dx, dy)
+      const strength = Math.max(0, 1 - (radius - distance) / 9) ** 2
+      const scale = (126 * strength) / distance
+      const index = (y * w + x) * 4
+      pixels.data[index] = 127.5 - dx * scale
+      pixels.data[index + 1] = 127.5 - dy * scale
+      pixels.data[index + 3] = 255
+    }
+  }
+  ctx.putImageData(pixels, 0, 0)
+  return canvas.toDataURL()
+}
+
+function bevel(strip: HTMLElement, signal: AbortSignal) {
+  const svg = new DOMParser().parseFromString(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" style="position:absolute">
+      <filter id="askem-bevel" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+        <feImage preserveAspectRatio="none" result="field"/>
+        <feDisplacementMap in="SourceGraphic" in2="field" scale="14" xChannelSelector="R" yChannelSelector="G"/>
+      </filter>
+    </svg>`,
+    'image/svg+xml',
+  ).documentElement
+  const filter = document.importNode(svg, true)
+  const field = filter.querySelector('feImage')!
+  strip.before(filter)
+  // No animation loop. Regenerate only when switching between compact and regular sizes.
+  const resize = new ResizeObserver(() => {
+    const { offsetWidth: width, offsetHeight: height } = strip
+    if (
+      !width ||
+      !height ||
+      (field.getAttribute('width') === String(width) && field.getAttribute('height') === String(height))
+    )
+      return
+    const map = displacement(width, height)
+    if (!map) return
+    field.setAttribute('width', String(width))
+    field.setAttribute('height', String(height))
+    field.setAttribute('href', map)
+    strip.style.setProperty('--bevel', 'url(#askem-bevel)')
+  })
+  resize.observe(strip)
+  signal.addEventListener('abort', () => resize.disconnect())
+}
+
+export function glass(strip: HTMLElement, signal: AbortSignal) {
+  bevel(strip, signal)
+  const light = el('span', 'light')
+  const glint = el('span')
+  const lens = el('span', 'lens')
+  const bubble = el('span')
+  light.append(glint)
+  lens.append(bubble)
+  light.ariaHidden = lens.ariaHidden = 'true'
+  strip.prepend(light, lens)
+
+  // Keep the lens alive when a selection redraws the buttons. Read positions
+  // from the actual layout so the same motion works in compact mode.
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+  let previous: number | undefined
+  function aim(button: HTMLButtonElement) {
+    const x = button.offsetLeft
+    if (x === previous) return
+    lens.classList.toggle('arrive', previous === undefined)
+    lens.style.transform = 'translateX(' + x + 'px)'
+    if (!reduced.matches && previous !== undefined) {
+      const stretch = Math.min(1.65, 1.29 + Math.abs(x - previous) / 350)
+      bubble.animate(
+        ['scale(1)', 'scale(' + stretch + ', .84)', 'scale(.93, 1.06)', 'scale(1)'].map((transform, i) => ({
+          transform,
+          offset: [0, 0.22, 0.6, 1][i],
+        })),
+        { duration: 320, easing: 'ease-out' },
+      )
+    }
+    previous = x
+  }
+  function center() {
+    const button =
+      strip.querySelector<HTMLButtonElement>('button:enabled:hover') ??
+      strip.querySelector<HTMLButtonElement>('button:focus-visible')
+    if (!button) {
+      previous = undefined
+      return
+    }
+    aim(button)
+    glint.style.transform = 'translateX(' + (button.offsetLeft + button.offsetWidth / 2) + 'px)'
+  }
+  strip.addEventListener(
+    'pointermove',
+    (e) => {
+      if (e.buttons || e.pointerType === 'touch') return
+      const button = (e.target as Element).closest('button')
+      if (!button || button.disabled) return
+      aim(button)
+      glint.style.transform = 'translateX(' + (e.clientX - strip.getBoundingClientRect().left) + 'px)'
+    },
+    { signal },
+  )
+  strip.addEventListener('pointerleave', center, { signal })
+  strip.addEventListener('focusin', center, { signal })
+  strip.addEventListener('focusout', center, { signal })
+  strip.addEventListener(
+    'click',
+    (event) => {
+      if (!event.isTrusted || reduced.matches) return
+      const target = (event.target as Element).closest('button')
+      if (!target) return
+      // The trusted click handler may already have replaced the provider or shortcut.
+      const current = target.isConnected
+        ? target
+        : strip.querySelector(
+            target.dataset.provider ? '[data-provider="' + target.dataset.provider + '"]' : '.quick',
+          )
+      current
+        ?.querySelector('svg')
+        ?.animate(
+          [
+            { transform: 'scale(.86)' },
+            { transform: 'translateY(-1.5px) scale(1.21)', offset: 0.4 },
+            { transform: 'scale(1.02)', offset: 0.73 },
+            { transform: 'translateY(-1px) scale(1.09)' },
+          ],
+          { duration: 320, easing: 'ease-out' },
+        )
+    },
+    { signal },
+  )
+}

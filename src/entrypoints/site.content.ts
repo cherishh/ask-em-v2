@@ -2,6 +2,7 @@ import { signalGeminiDelivery } from '../providers/gemini-idle'
 import { report } from '../content/log'
 import { defineContentScript } from 'wxt/utils/define-content-script'
 import {
+  availableTargets,
   identify,
   initial,
   providerAt,
@@ -51,6 +52,7 @@ export default defineContentScript({
       selected = false,
       queued = false,
       privatePage = false
+    let finishing: NonNullable<Status['finishing']> = []
     let hint: Provider | undefined
     const blocked = new Set<Provider>()
     let placement: Position = { mode: 'auto' }
@@ -109,7 +111,10 @@ export default defineContentScript({
           detail: group && prefs.enabled && !privatePage ? location.pathname : '',
         }),
       )
+      const available = availableTargets(provider, identify(location.href)?.thread, group)
+      targets = targets.filter((p) => available.includes(p))
       bar.render({
+        available,
         targets,
         group,
         notice,
@@ -162,10 +167,15 @@ export default defineContentScript({
       try {
         const s = await ask<Status>({ type: 'context', thread: page.thread })
         if (request !== refreshing || page.url !== identify(location.href)?.url || unsafePage()) return
-        if (notice === '暂时无法核对云端关联') notice = ''
+        if (notice === '暂时无法核对本机关联') notice = ''
         prefs = s.settings
         placement = s.position ?? { mode: 'auto' }
+        if (group && !s.group) {
+          targets = []
+          if (!pending.length) results = {}
+        }
         group = s.group
+        finishing = s.finishing ?? []
         updateArchive(s)
         if (!prefs.enabled) {
           if (provider === 'gemini') signalGeminiDelivery('stop')
@@ -180,7 +190,7 @@ export default defineContentScript({
         loaded = true
       } catch {
         if (request !== refreshing || page.url !== identify(location.href)?.url) return
-        notice = '暂时无法核对云端关联'
+        notice = '暂时无法核对本机关联'
         loaded = true
         targets = []
       }
@@ -189,7 +199,7 @@ export default defineContentScript({
     }
     const resetFiles = listen(site, {
       allowed,
-      targets: () => (bar.visible() ? targets : []),
+      targets: () => (bar.visible() && route === identify(location.href)?.url ? targets : []),
       group: () => group,
       start(id, list, files) {
         hint = undefined
@@ -227,6 +237,12 @@ export default defineContentScript({
         void refresh()
       },
     })
+    function archiveScope() {
+      const member = group?.members[provider]
+      if (member) return member.first
+      finishing = finishing.filter((t) => t.expires > Date.now())
+      if (finishing.length) return new Set(finishing.map((t) => t.turn))
+    }
     function tick() {
       if (!ctx.isValid) return
       const page = identify(location.href)
@@ -239,6 +255,7 @@ export default defineContentScript({
         loaded = false
         selected = false
         group = undefined
+        finishing = []
         targets = []
         results = {}
         notice = ''
@@ -253,13 +270,14 @@ export default defineContentScript({
       }
       position()
       if (!loaded || !prefs.enabled || !page?.thread || priv) return
-      const member = group?.members[provider]
-      if (member && member.thread.id === page.thread.id && !queued) {
+      if ((group || finishing.length) && !queued) {
         queued = true
         setTimeout(() => {
           queued = false
-          if (identify(location.href)?.thread?.id === page.thread?.id && prefs.enabled && !unsafePage())
-            archive.sync(member, site.turns())
+          const thread = identify(location.href)?.thread
+          const scope = archiveScope()
+          if (thread && thread.id === page.thread?.id && scope && prefs.enabled && !unsafePage())
+            archive.sync(thread, site.turns(), scope)
         }, 800)
       }
     }
@@ -350,9 +368,10 @@ export default defineContentScript({
       else snapshot()
     })
     function snapshot() {
-      const member = group?.members[provider]
-      if (ctx.isValid && member && prefs.enabled && route === identify(location.href)?.url && !unsafePage())
-        archive.sync(member, site.turns(), true)
+      const page = identify(location.href)
+      const scope = archiveScope()
+      if (ctx.isValid && scope && prefs.enabled && page?.thread && route === page.url && !unsafePage())
+        archive.sync(page.thread, site.turns(), scope, true)
     }
     window.addEventListener('pagehide', snapshot)
     tick()

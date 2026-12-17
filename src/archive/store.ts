@@ -1,4 +1,5 @@
-import { openDB, type DBSchema } from 'idb'
+import { defaultLimit, parseLimit } from '../shared/retention'
+import { openDB, type DBSchema, type IDBPTransaction } from 'idb'
 import type { Group, Member, Result, Provider } from '../shared/model'
 export interface Write {
   key: string
@@ -23,40 +24,81 @@ export interface Attempt {
 interface Schema extends DBSchema {
   outbox: { key: string; value: Write }
   groups: { key: string; value: Group; indexes: { recent: number } }
-  preferences: { key: 'recentEnabled'; value: boolean }
-  members: { key: string; value: Member }
+  preferences: { key: 'recentEnabled' | 'recentLimit'; value: boolean | number }
+  members: { key: string; value: Member; indexes: { group: string } }
+  captures: {
+    key: [string, string]
+    value: { archive: string; expires: number }
+    indexes: { expires: number }
+  }
   attempts: { key: string; value: Attempt }
   files: { key: string; value: { bytes: Blob; created: number } }
 }
-export const recentLimit = 3
 
-// Keep membership and routing intact. Only the local title and recency belong to the list.
-export function forgetRecent(group: Group) {
-  delete group.activeAt
-  delete group.title
-  delete group.titleFrom
-  return group
+export const libraryStores = ['groups', 'members', 'preferences', 'captures'] as const
+type LibraryTransaction = IDBPTransaction<Schema, typeof libraryStores, 'readwrite'>
+
+export async function retention(tx: LibraryTransaction) {
+  const prefs = tx.objectStore('preferences')
+  const enabled = (await prefs.get('recentEnabled')) !== false
+  const limit = parseLimit(await prefs.get('recentLimit'))
+  return { enabled, limit }
 }
 
-export const db = openDB<Schema>('askem-2', 2, {
+// Delete both directions of a link in the same transaction as the preference
+// change or new submission. Pending transfers and exact-turn captures survive.
+export async function prune(tx: LibraryTransaction, keep: number, remove?: string) {
+  const groups = tx.objectStore('groups')
+  const members = tx.objectStore('members')
+  const ids = await groups.index('recent').getAllKeys()
+  const dropped =
+    remove !== undefined ? ids.filter((id) => id === remove) : ids.slice(0, Math.max(0, ids.length - keep))
+  for (const id of dropped) {
+    for (const key of await members.index('group').getAllKeys(id)) await members.delete(key)
+    await groups.delete(id)
+  }
+  return dropped.length
+}
+
+export const db = openDB<Schema>('askem-2', 3, {
   upgrade(store, oldVersion, _next, tx) {
     if (!oldVersion) {
       for (const name of ['outbox', 'groups', 'members', 'attempts', 'files'] as const)
         store.createObjectStore(name)
     }
     const groups = tx.objectStore('groups')
-    groups.createIndex('recent', 'activeAt')
-    store.createObjectStore('preferences')
-    if (oldVersion === 1) {
-      // Older versions only limited the UI. Prune the hidden history during upgrade.
-      void groups.getAll().then((rows) => {
-        let kept = 0
-        for (const group of rows.sort((a, b) => (b.activeAt ?? 0) - (a.activeAt ?? 0))) {
-          if (group.activeAt && kept++ < recentLimit) continue
-          if (group.activeAt !== undefined || group.title || group.titleFrom)
-            void groups.put(forgetRecent(group), group.id)
-        }
-      })
+    if (oldVersion < 2) {
+      groups.createIndex('recent', 'activeAt')
+      store.createObjectStore('preferences')
     }
+    const members = tx.objectStore('members')
+    members.createIndex('group', 'group')
+    store.createObjectStore('captures').createIndex('expires', 'expires')
+    if (!oldVersion) return
+    // v2 kept hidden groups without activeAt. Never repopulate the user's list.
+    void Promise.all([groups.getAll(), tx.objectStore('preferences').get('recentEnabled')]).then(
+      ([rows, enabled]) => {
+        const retained = new Set(
+          rows
+            .filter((g) => g.activeAt && enabled !== false)
+            .sort((a, b) => b.activeAt! - a.activeAt!)
+            .slice(0, defaultLimit)
+            .map((g) => g.id),
+        )
+        for (const row of rows) if (!retained.has(row.id)) void groups.delete(row.id)
+        void members.openCursor().then(async (cursor) => {
+          while (cursor) {
+            if (!retained.has(cursor.value.group)) await cursor.delete()
+            cursor = await cursor.continue()
+          }
+        })
+      },
+    )
+    // The old client may have queued obsolete routing indexes while offline.
+    const queue = tx.objectStore('outbox')
+    void queue.getAllKeys().then((keys) => {
+      for (const key of keys)
+        if (key.endsWith('/membership') || key.includes('/members/')) void queue.delete(key)
+    })
   },
 })

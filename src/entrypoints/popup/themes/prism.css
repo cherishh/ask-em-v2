@@ -1,0 +1,58 @@
+:root[data-palette='prism'] {
+  --radius: 16px;
+  & body {
+    background:
+      radial-gradient(ellipse at 91% 5%, #ffa0b250, transparent 35%),
+      radial-gradient(ellipse at 0% 24%, #50b9fd4a, transparent 45%),
+      radial-gradient(ellipse at 90% 83%, #a188ff45, transparent 45%),
+      radial-gradient(ellipse at 10% 102%, #6bdfca3d, transparent 36%), var(--surface);
+  }
+  & .mark {
+    width: 37px;
+    height: 37px;
+  }
+  & .brand h1 {
+    font: italic 36px/1 Georgia;
+    letter-spacing: -2px;
+  }
+  & header:hover .mark {
+    transform: rotate(180deg);
+  }
+  & #recent,
+  & main {
+    margin: 0 8px 8px;
+    padding: 9px;
+    border: 1px solid #ffffff44;
+    border-radius: 17px;
+    background: color-mix(in srgb, var(--surface) 62%, transparent);
+    box-shadow:
+      0 3px 14px #40217208,
+      inset 0 1px 0 #ffffff22;
+  }
+  & #recent-list li {
+    padding-inline: 3px;
+  }
+  & #choices,
+  #position,
+  #appearance {
+    background: color-mix(in srgb, var(--subtle) 76%, transparent);
+  }
+  & #choices .toggle[aria-pressed='true'],
+  & #appearance label:has(:checked),
+  & #export {
+    box-shadow:
+      inset 0 1px 0 #ffffff6b,
+      0 1px 3px #452c711c;
+    background: var(--selected);
+  }
+  & [aria-checked='true'] .track {
+    background: linear-gradient(115deg, var(--accent), #ca6ba7);
+  }
+  & footer {
+    padding-top: 4px;
+  }
+  & .scenery {
+    mask-image: linear-gradient(black, black 11%, #0001 39% 62%, #0009 93%);
+    opacity: 0.88;
+  }
+}
