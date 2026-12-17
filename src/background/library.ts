@@ -1,5 +1,5 @@
 import { log } from './log'
-import { db } from '../archive/store'
+import { db, forgetRecent, recentLimit } from '../archive/store'
 import { record, remote, secret } from '../archive/cloud'
 import {
   identify,
@@ -39,7 +39,6 @@ export async function findGroup(thread: Thread, fetchMissing = true): Promise<Gr
     id: member.group,
     members,
     last: providers.filter((p) => members[p]),
-    activeAt: Date.now(),
   }
   await store.put('groups', group, group.id)
   void log({ event: 'archive_restore', provider: thread.provider, count: group.last.length })
@@ -53,9 +52,10 @@ export async function join(
 ) {
   const store = await db
   const key = await threadKey(thread)
-  const tx = store.transaction(['members', 'groups'], 'readwrite')
+  const tx = store.transaction(['members', 'groups', 'preferences'], 'readwrite')
+  const groups = tx.objectStore('groups')
   const old = await tx.objectStore('members').get(key)
-  const group: Group = (await tx.objectStore('groups').get(groupId)) ?? { id: groupId, members: {}, last: [] }
+  const group: Group = (await groups.get(groupId)) ?? { id: groupId, members: {}, last: [] }
   if (
     (old && old.group !== groupId) ||
     (group.members[thread.provider]?.thread.id && group.members[thread.provider]?.thread.id !== thread.id)
@@ -66,11 +66,19 @@ export async function join(
   group.members[thread.provider] = member
   if (submission) {
     group.primary ??= Object.values(group.members)[0]?.thread.provider
-    group.activeAt = submission.at
+    if ((await tx.objectStore('preferences').get('recentEnabled')) !== false) {
+      // Evict on write, never at render time. Removing a row cannot reveal an older chat.
+      const recent = await groups.index('recent').getAll()
+      if (!group.activeAt && recent.length >= recentLimit) {
+        const oldest = recent[0]!
+        await groups.put(forgetRecent(oldest), oldest.id)
+      }
+      group.activeAt = submission.at
+    }
     if (submission.targets.length) group.last = [thread.provider, ...submission.targets]
   }
   await tx.objectStore('members').put(member, key)
-  await tx.objectStore('groups').put(group, groupId)
+  await groups.put(group, groupId)
   await tx.done
   if (!old) {
     await record('threads/' + key + '/membership', member)

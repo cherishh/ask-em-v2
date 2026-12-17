@@ -72,6 +72,8 @@ export type Fields = {
   targets?: Provider[]
   trace?: string
   files?: number
+  capturedFiles?: number
+  pastedFiles?: number
   ms?: number
   count?: number
   failed?: number
@@ -111,7 +113,17 @@ export function sanitize(data: Diagnostic): Diagnostic | undefined {
   if (data.outcome && ['confirmed', 'unsent', 'uncertain'].includes(data.outcome))
     clean.outcome = data.outcome
   if (data.slot && slots.includes(data.slot)) clean.slot = data.slot
-  for (const key of ['files', 'ms', 'count', 'failed', 'http', 'attempt', 'uploads'] as const) {
+  for (const key of [
+    'files',
+    'capturedFiles',
+    'pastedFiles',
+    'ms',
+    'count',
+    'failed',
+    'http',
+    'attempt',
+    'uploads',
+  ] as const) {
     const n = data[key]
     if (typeof n === 'number' && Number.isFinite(n)) clean[key] = Math.min(1e8, Math.max(0, Math.round(n)))
   }

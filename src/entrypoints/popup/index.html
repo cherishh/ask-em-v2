@@ -17,7 +17,19 @@
       </button>
     </header>
     <section id="recent" aria-labelledby="recent-label" hidden>
-      <h2 id="recent-label">最近对话</h2>
+      <div class="row">
+        <h2 id="recent-label">最近对话</h2>
+        <button
+          id="recent-toggle"
+          type="button"
+          role="switch"
+          aria-label="记录最近对话"
+          aria-checked="false"
+          disabled
+        >
+          <span class="track"></span>
+        </button>
+      </div>
       <ol id="recent-list"></ol>
     </section>
     <main>

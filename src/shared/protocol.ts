@@ -12,6 +12,7 @@ import type {
   Thread,
   Turn,
 } from './model'
+export type RecentState = { enabled: boolean; groups: RecentGroup[] }
 export type RecentGroup = {
   id: string
   title: string
@@ -33,6 +34,8 @@ export type Request =
   | { type: 'pair'; key: string }
   | { type: 'switch'; thread: Thread; target: Provider; submitId?: string }
   | { type: 'recent' }
+  | { type: 'setRecent'; enabled: boolean }
+  | { type: 'removeRecent'; group: string }
   | { type: 'openRecent'; group: string; target: Provider }
   | { type: 'diagnostic'; entry: Diagnostic }
   | { type: 'status' | 'flush' | 'logs' | 'clearLogs' }

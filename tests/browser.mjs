@@ -341,11 +341,146 @@ async function recentConversations(popup) {
   await send(art.source, 'follow up only here')
   await check(async () => {
     const { value } = await popup.evaluate(() => chrome.runtime.sendMessage({ type: 'recent' }))
-    return value[0]?.title === '生图'
+    return value.groups[0]?.title === '生图'
   }, 'solo follow-up did not move group to top')
   console.log(
     'PASS group titles, sidebar switch during capture, recent order, focus and reopen by native URL',
   )
+  await recentPrivacy(popup, art.source, song.source)
+}
+async function recentPrivacy(popup, art, song) {
+  const rows = popup.locator('#recent-list li')
+  const toggle = popup.getByRole('switch', { name: '记录最近对话' })
+  const read = () =>
+    popup.evaluate(async () => {
+      const db = await new Promise((resolve) => {
+        const req = indexedDB.open('askem-2')
+        req.onsuccess = () => resolve(req.result)
+      })
+      const groups = await new Promise((resolve) => {
+        const req = db.transaction('groups').objectStore('groups').getAll()
+        req.onsuccess = () => resolve(req.result)
+      })
+      db.close()
+      return {
+        members: groups.flatMap((g) => Object.values(g.members).map((m) => m.thread.id)).sort(),
+        saved: groups
+          .filter((g) => g.activeAt || g.title || g.titleFrom)
+          .map((g) => g.id)
+          .sort(),
+      }
+    })
+  await popup.reload()
+  await toggle.waitFor({ timeout: 4000 })
+  const initial = await read()
+  assert.equal(initial.saved.length, 3)
+  const ids = await rows.evaluateAll((els) => els.map((el) => el.dataset.group))
+  await rows.nth(1).locator('.remove-recent').click()
+  await check(async () => (await rows.count()) === 2, 'older history filled removed row')
+  await song.evaluate(() => (document.title = 'changed after removal - Claude'))
+  await song.bringToFront()
+  await action(song, '投递和归档').click()
+  await song.keyboard.press('Escape')
+  await popup.reload()
+  await toggle.waitFor({ timeout: 4000 })
+  assert.deepEqual(await rows.evaluateAll((els) => els.map((el) => el.dataset.group)), [ids[0], ids[2]])
+  assert.deepEqual(await read(), { members: initial.members, saved: [ids[0], ids[2]].sort() })
+  await toggle.click()
+  await check(async () => (await rows.count()) === 0, 'recent list was not cleared')
+  await popup.reload()
+  await toggle.waitFor({ timeout: 4000 })
+  assert.equal(await toggle.getAttribute('aria-checked'), 'false')
+  await send(art, 'archive with recent disabled')
+  await check(
+    () =>
+      [...archive].some(
+        ([k, b]) =>
+          k.includes('/broadcasts/') && JSON.parse(b).payload.text === 'archive with recent disabled',
+      ),
+    'archive paused with recent',
+  )
+  assert.deepEqual(await read(), { members: initial.members, saved: [] })
+  await toggle.click()
+  await check(async () => (await toggle.getAttribute('aria-checked')) === 'true', 'cannot restart recording')
+  assert.equal(await rows.count(), 0)
+  await send(art, 'first new follow-up')
+  await check(async () => (await read()).saved.length === 1, 'new activity not recorded')
+  await popup.reload()
+  await toggle.waitFor({ timeout: 4000 })
+  assert.equal(await rows.count(), 1)
+  assert.equal(await rows.first().getAttribute('data-group'), ids[0])
+  await rows.first().locator('.remove-recent').click()
+  await check(async () => (await rows.count()) === 0, 'cannot remove final entry')
+  assert.equal(await toggle.getAttribute('aria-checked'), 'true')
+  console.log('PASS recent retention cap, no backfill, disable and clear, memberships and archive preserved')
+}
+async function renamedClaudeImage(popup) {
+  const source = await ctx.newPage()
+  await source.goto('https://claude.ai/new')
+  await button(source, 'chatgpt').click()
+  await button(source, 'gemini').click()
+  // Hand a real File to the extension using a trusted selection without changing
+  // the system clipboard. Claude gives a pasted file a different preview name.
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+    'base64',
+  )
+  await source.evaluate(() => {
+    const input = document.querySelector('input[type=file]')
+    const select = input.onchange
+    input.onchange = (e) => {
+      const url = URL.createObjectURL(input.files[0])
+      select(e)
+      const card = document.querySelector('form section')
+      card.dataset.testid = 'file-thumbnail'
+      const img = document.createElement('img')
+      img.src = url
+      card.append(img)
+      card.querySelector('button').ariaLabel = 'Remove 1797428855744_image.png'
+      document.querySelector('button[type=submit]').addEventListener('click', () => URL.revokeObjectURL(url))
+    }
+  })
+  writeFileSync('tmp/e2e-files/image.png', png)
+  await source.locator('input[type=file]').setInputFiles('tmp/e2e-files/image.png')
+  const before = new Set(ctx.pages())
+  const query = 'pasted screenshot test'
+  await send(source, query)
+  const request = () =>
+    [...archive]
+      .filter(([k]) => k.includes('/broadcasts/'))
+      .map(([, b]) => JSON.parse(b))
+      .find((b) => b.payload.text === query)
+  await check(() => !!request(), 'no archive for Claude paste')
+  assert.equal(request().issue, undefined, 'renamed preview was rejected')
+  const [file] = request().payload.files
+  assert.equal(file.name, 'image.png')
+  await check(() => archive.has('assets/' + file.sha), 'no archived original')
+  assert.deepEqual(archive.get('assets/' + file.sha), png)
+  const opened = () => pages().filter((p) => !before.has(p))
+  await check(() => opened().length === 2, 'missing destinations')
+  const gemini = () => opened().find((p) => p.url().startsWith('https://gemini.google.com/'))
+  await check(
+    async () => gemini() && (await gemini().locator('[role=textbox]').innerText()) === query,
+    'missing target editor',
+  )
+  await gemini().bringToFront()
+  await check(
+    async () => (await Promise.all(opened().map(sent))).every((rows) => rows?.[0]?.sizes),
+    'target did not receive image',
+    15000,
+  )
+  for (const target of opened()) {
+    const messages = await sent(target)
+    assert.equal(messages.length, 1)
+    assert.deepEqual(messages[0].names, ['image.png'])
+    assert.deepEqual(messages[0].sizes, [png.length])
+  }
+  const { value } = await popup.evaluate(() => chrome.runtime.sendMessage({ type: 'logs' }))
+  const intent = value.filter((e) => e.event === 'submit_intent').at(-1)
+  assert.equal(intent.capturedFiles, 1)
+  assert.equal(intent.files, 1)
+  assert.ok(!JSON.stringify(value).includes('image.png'))
+  console.log('PASS Claude renamed PNG preview, immediate revocation, two targets, exact archive bytes')
 }
 async function extendedSites(worker) {
   const source = await ctx.newPage()
@@ -809,6 +944,7 @@ try {
   assert.ok(steps.some((e) => e.event === 'result' && e.outcome === 'confirmed'))
   await extendedSites(worker)
   await recentConversations(popup)
+  await renamedClaudeImage(popup)
   assert.deepEqual(errors, [])
   console.log('PASS MV3 simulated sites', queue)
 } catch (err) {

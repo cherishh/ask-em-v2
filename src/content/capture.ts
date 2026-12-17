@@ -4,7 +4,7 @@ import { identify, norm, sameThread, type Group, type Provider, type Thread } fr
 import { ask } from '../shared/protocol'
 import { editorText, enabled, unsafePage, type Site } from '../providers/dom'
 import { newTurn, until } from './delivery'
-import { resolveFiles, stageFiles } from './files'
+import { resolveSourceFiles, stageFiles } from './files'
 
 export interface CaptureState {
   targets: () => Provider[]
@@ -15,6 +15,7 @@ export interface CaptureState {
 }
 export function listen(site: Site, state: CaptureState) {
   let files: File[] = []
+  const pasted = new WeakSet<File>()
   let active: { thread?: Thread; waiting: boolean } | undefined
   function remember(event: Event) {
     if (!event.isTrusted || !state.allowed() || unsafePage()) return
@@ -31,7 +32,11 @@ export function listen(site: Site, state: CaptureState) {
     )
       list = event.target.files
     // Snapshot synchronously. React can clear the live FileList before the next microtask.
-    if (list?.length) files = files.concat(Array.from(list))
+    if (list?.length) {
+      const added = Array.from(list)
+      if (event instanceof ClipboardEvent) added.forEach((file) => pasted.add(file))
+      files = files.concat(added)
+    }
   }
   for (const event of ['paste', 'drop', 'change']) document.addEventListener(event, remember, true)
   // Clear detached File objects once the user explicitly removes the last preview.
@@ -82,16 +87,14 @@ export function listen(site: Site, state: CaptureState) {
       return
     }
     const text = editorText(c.ed)
-    let selected: File[] = [],
-      issue: string | undefined
-    try {
-      selected = resolveFiles(files, c.attachments)
-      if (!c.attachments.length && (files.length || c.root.classList.contains('with-file-preview')))
-        issue = '无法确定当前附件，未同发'
-    } catch {
+    let issue: string | undefined
+    if (!c.attachments.length && (files.length || c.root.classList.contains('with-file-preview')))
+      issue = '无法确定当前附件，未同发'
+    if (!norm(text) && !c.attachments.length && !issue) return
+    const selection = resolveSourceFiles(files, c.attachments, c.previewImage).catch(() => {
       issue = '附件与草稿不匹配，未同发'
-    }
-    if (!norm(text) && !selected.length && !issue) return
+      return []
+    })
     const prior = new Set(site.turns().map((t) => t.key))
     const id = crypto.randomUUID()
     const started = Date.now()
@@ -100,6 +103,8 @@ export function listen(site: Site, state: CaptureState) {
       trace: id,
       targets,
       files: c.attachments.length,
+      capturedFiles: files.length,
+      pastedFiles: files.filter((file) => pasted.has(file)).length,
       existing: !!page.thread,
     })
     const attempt = { thread: page.thread, waiting: true }
@@ -128,6 +133,7 @@ export function listen(site: Site, state: CaptureState) {
           () => (site.hasPendingTurn?.() ? 120000 : 35000),
           '未确认原页提交，未同发',
         )
+        const selected = await selection
         if (!onSource()) throw Error('已离开原会话')
         files = []
         report({

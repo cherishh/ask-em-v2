@@ -53,7 +53,36 @@ h2 {
 }
 #recent {
   border-top: 1px solid var(--line);
-  padding: 11px 16px 9px;
+  padding: 8px 16px;
+}
+#recent-toggle {
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+#recent-toggle .track {
+  width: 28px;
+  height: 16px;
+}
+#recent-toggle .track:after {
+  width: 12px;
+  height: 12px;
+}
+#recent-toggle[aria-checked='true'] .track:after {
+  transform: translateX(12px);
+}
+.remove-recent {
+  margin-left: auto;
+  width: 26px;
+  height: 26px;
+  margin-right: -5px;
+  color: var(--icon-off);
+  padding: 0;
+}
+.remove-recent:hover,
+.remove-recent:focus-visible {
+  color: var(--ink);
 }
 #recent h2,
 #recent time {

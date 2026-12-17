@@ -1,53 +1,42 @@
-import { db, type Attempt } from '../archive/store'
+import { db, forgetRecent, type Attempt } from '../archive/store'
 import { groupTitle, nativeTitle, originOf } from '../shared/conversations'
 import { identify, providers, sameThread, siteMatches, type Provider } from '../shared/model'
-import type { RecentGroup } from '../shared/protocol'
+import type { RecentState } from '../shared/protocol'
 import { focus, openThread } from './delivery'
 import { threadKey } from './library'
 
 // Match the current native URL, never the tab that originally delivered the message.
 // A single Gemini tab can visit several linked conversations without reloading.
-export async function remember(tab: chrome.tabs.Tab, previousActivity?: Map<string, number>) {
+export async function remember(tab: chrome.tabs.Tab) {
   if (tab.incognito || !tab.url) return
   const thread = identify(tab.url)?.thread
   if (!thread) return
   const title = nativeTitle(tab.title)
-  if (!title && !previousActivity) return
+  if (!title) return
   const store = await db
   const member = await store.get('members', await threadKey(thread))
   if (!member || !sameThread(thread, member.thread)) return
   const tx = store.transaction('groups', 'readwrite')
   const group = await tx.store.get(member.group)
   if (!group || !sameThread(group.members[thread.provider]?.thread, thread)) return
-  let changed = false
-  if (!group.activeAt && previousActivity) {
-    group.activeAt = previousActivity.get(group.id) ?? tab.lastAccessed ?? Date.now()
-    changed = true
-  }
+  // Removed and disabled entries may use the active page's title while displaying
+  // details, but visiting or renaming the page must not save a new history entry.
+  if (!group.activeAt) return { ...group, title }
   if (
-    title &&
     (!group.title || thread.provider === originOf(group) || thread.provider === group.titleFrom) &&
     (group.title !== title || group.titleFrom !== thread.provider)
   ) {
     group.title = title
     group.titleFrom = thread.provider
-    changed = true
+    await tx.store.put(group, group.id)
   }
-  if (changed) await tx.store.put(group, group.id)
   await tx.done
   return group
 }
 
 export async function refreshTitles() {
-  const [tabs, attempts] = await Promise.all([
-    chrome.tabs.query({ url: siteMatches }),
-    (await db).getAll('attempts'),
-  ])
-  const previous = new Map<string, number>()
-  for (const a of attempts) previous.set(a.group, Math.max(previous.get(a.group) ?? 0, a.started))
-  for (const tab of tabs.sort((a, b) => (b.lastAccessed ?? 0) - (a.lastAccessed ?? 0))) {
-    await remember(tab, previous)
-  }
+  const tabs = await chrome.tabs.query({ url: siteMatches })
+  for (const tab of tabs) await remember(tab)
 }
 
 export function watchTitles() {
@@ -73,14 +62,26 @@ function latest(attempts: Attempt[], group: string) {
   return targets
 }
 
-export async function recent(): Promise<RecentGroup[]> {
-  const store = await db
-  const [groups, attempts] = await Promise.all([store.getAll('groups'), store.getAll('attempts')])
-  return groups
-    .filter((g) => g.activeAt)
-    .sort((a, b) => b.activeAt! - a.activeAt!)
-    .slice(0, 3)
-    .map((g) => {
+export async function changeRecent(action: { enabled: boolean } | { group: string }) {
+  const tx = (await db).transaction(['groups', 'preferences'], 'readwrite')
+  const groups = tx.objectStore('groups')
+  if ('enabled' in action) await tx.objectStore('preferences').put(action.enabled, 'recentEnabled')
+  for (const group of await groups.index('recent').getAll()) {
+    if ('enabled' in action ? !action.enabled : group.id === action.group)
+      await groups.put(forgetRecent(group), group.id)
+  }
+  await tx.done
+}
+
+export async function recent(): Promise<RecentState> {
+  const tx = (await db).transaction(['groups', 'preferences', 'attempts'])
+  if ((await tx.objectStore('preferences').get('recentEnabled')) === false)
+    return { enabled: false, groups: [] }
+  const groups = await tx.objectStore('groups').index('recent').getAll()
+  const attempts = await tx.objectStore('attempts').getAll()
+  return {
+    enabled: true,
+    groups: groups.reverse().map((g) => {
       const attemptsBySite = latest(attempts, g.id)
       const sites = providers
         .filter((p) => g.members[p] || attemptsBySite.has(p))
@@ -89,14 +90,16 @@ export async function recent(): Promise<RecentGroup[]> {
           return { provider, status: a ? (a.result?.outcome ?? ('sending' as const)) : undefined }
         })
       return { id: g.id, title: groupTitle(g), at: g.activeAt!, sites }
-    })
+    }),
+  }
 }
 
 export async function openRecent(groupId: string, target: Provider) {
   if (!providers.includes(target)) throw Error('站点无效')
   const store = await db
   const group = await store.get('groups', groupId)
-  const member = group?.members[target]
+  if (!group?.activeAt) throw Error('已从最近对话移除')
+  const member = group.members[target]
   if (member && member.group === groupId && member.thread.provider === target)
     return openThread(member.thread)
   // An unconfirmed new chat has no durable destination. Only its original blank tab is safe.

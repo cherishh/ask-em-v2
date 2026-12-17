@@ -4,7 +4,7 @@ import { defineBackground } from 'wxt/utils/define-background'
 import { db } from '../archive/store'
 import { archiveHealth, flush, pair, progress } from '../archive/cloud'
 import { findGroup, saveTurn } from '../background/library'
-import { openRecent, recent, refreshTitles, remember, watchTitles } from '../background/recent'
+import { changeRecent, openRecent, recent, refreshTitles, remember, watchTitles } from '../background/recent'
 import { finish, submit, switchTo } from '../background/delivery'
 import { stage, readChunk, cleanup } from '../background/files'
 import {
@@ -33,6 +33,10 @@ async function receive(req: Request, sender: chrome.runtime.MessageSender) {
   const trusted = sender.url?.startsWith(chrome.runtime.getURL(''))
   if (trusted) {
     if (req.type === 'recent') return recent()
+    if (req.type === 'setRecent' || req.type === 'removeRecent') {
+      await changeRecent(req)
+      return recent()
+    }
     if (req.type === 'openRecent') return openRecent(req.group, req.target)
     if (req.type === 'settings') {
       await chrome.storage.local.set({ settings: req.settings })

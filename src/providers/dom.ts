@@ -98,6 +98,8 @@ export interface Composer {
   root: HTMLElement
   button?: HTMLElement
   attachments: string[]
+  // Optional local evidence when the provider renames a pasted screenshot.
+  previewImage?: (index: number) => Promise<Blob> | undefined
   uploading: boolean
   busy?: boolean
 }

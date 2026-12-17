@@ -14,7 +14,16 @@ export const claude: Site = {
       'button[aria-label^="Remove " i],button[aria-label^="移除"],button[aria-label^="删除"]',
       root,
     ).filter(visible)
-    return composer(ed, root, button, items)
+    const draft = composer(ed, root, button, items)
+    draft.previewImage = (index) => {
+      const card = items[index]?.closest('[data-testid="file-thumbnail"]')
+      const url = card?.querySelector('img')?.src
+      if (!url?.startsWith('blob:' + location.origin + '/')) return
+      // Start the local read during the native submit event, before Claude
+      // clears the composer and revokes its object URLs. Never fetch remote images.
+      return fetch(url, { signal: AbortSignal.timeout(3000) }).then((r) => r.blob())
+    }
+    return draft
   },
   externalFileInput: (input) => input.id.startsWith('chat-input-file-upload'),
   canUpload: () => elements('input[type=file][id^="chat-input-file-upload"]:enabled').length === 1,

@@ -2,7 +2,7 @@ import { it, expect, describe } from 'vitest'
 import { gzipSync, strToU8 } from 'fflate'
 import { identify, sameThread, decode, encode, chunkSize, type Turn } from '../src/shared/model'
 import { newTurn } from '../src/content/delivery'
-import { resolveFiles } from '../src/content/files'
+import { resolveFiles, resolveSourceFiles } from '../src/content/files'
 import { eligible } from '../src/content/history'
 import { claudeFrame, matchClaude, geminiHistory, gptHistory } from '../src/providers/history'
 
@@ -72,6 +72,31 @@ describe('original attachment handling', () => {
   it('matches visible order after removal', () => {
     expect(resolveFiles([img, pdf], ['Remove invoice.pdf'])).toEqual([pdf])
     expect(resolveFiles([img, pdf], ['PDF\ninvoice', ''])).toEqual([pdf, img])
+  })
+  it('matches a renamed Claude paste to the original bytes even when another screenshot was removed', async () => {
+    const a = new File(['one'], 'image.png', { type: 'image/png' })
+    const b = new File(['two'], 'image.png', { type: 'image/png' })
+    const doc = new File(['PDF'], 'notes.pdf', { type: 'application/pdf' })
+    const labels = ['Remove notes.pdf', 'Remove 1797428855744_image.png \ue10f']
+    const selected = await resolveSourceFiles([a, doc, b], labels, (i) =>
+      i === 1 ? Promise.resolve(new Blob(['two'], { type: 'image/png' })) : undefined,
+    )
+    expect(selected[0]).toBe(doc)
+    expect(selected[1]).toBe(b)
+  })
+  it('never forwards preview bytes or guesses when the image cannot be verified', async () => {
+    const original = new File(['one'], 'image.png', { type: 'image/png' })
+    const label = ['Remove 1797428855744_image.png']
+    const matching = () => Promise.resolve(new Blob(['one'], { type: 'image/png' }))
+    await expect(
+      resolveSourceFiles([original], label, () => Promise.resolve(new Blob(['two'], { type: 'image/png' }))),
+    ).rejects.toThrow()
+    await expect(resolveSourceFiles([], label, matching)).rejects.toThrow()
+    await expect(
+      resolveSourceFiles([original], label, () => Promise.reject(Error('revoked'))),
+    ).rejects.toThrow()
+    await expect(resolveSourceFiles([original, original], label, matching)).rejects.toThrow()
+    await expect(resolveSourceFiles([original], label)).rejects.toThrow()
   })
   it('refuses ambiguous replacement and partial sets', () => {
     expect(() => resolveFiles([pdf], ['Remove private-invoice.pdf'])).toThrow()

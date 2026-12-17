@@ -1,12 +1,15 @@
+import { X } from 'lucide'
 import { relativeTime } from '../../shared/conversations'
 import { labels } from '../../shared/model'
-import { ask, type RecentGroup } from '../../shared/protocol'
-import { button, el, logo } from '../../ui/controls'
+import { ask, type RecentGroup, type RecentState, type Request } from '../../shared/protocol'
+import { button, el, icon, logo } from '../../ui/controls'
 
 const hints = { unsent: '未发送', uncertain: '待确认', sending: '发送中', confirmed: '' }
 export function setupRecent(failure: (message: string) => void) {
   const section = document.getElementById('recent')!
   const list = document.getElementById('recent-list')!
+  const toggle = document.querySelector<HTMLButtonElement>('#recent-toggle')!
+  let request = 0
   let previous = ''
   let timer = 0
 
@@ -46,14 +49,32 @@ export function setupRecent(failure: (message: string) => void) {
       site.append(logo(provider))
       destinations.append(site)
     }
+    const remove = button(
+      '从最近对话移除「' + group.title + '」',
+      () => {
+        void refresh({ type: 'removeRecent', group: group.id })
+      },
+      'remove-recent',
+    )
+    remove.title = '仅从最近对话移除'
+    remove.append(icon(X))
+    destinations.append(remove)
     item.append(heading, destinations)
     return item
   }
 
-  async function refresh() {
+  async function refresh(
+    action: Extract<Request, { type: 'recent' | 'setRecent' | 'removeRecent' }> = { type: 'recent' },
+  ) {
+    const current = ++request
     window.clearTimeout(timer)
     try {
-      const groups = await ask<RecentGroup[]>({ type: 'recent' })
+      const { enabled, groups } = await ask<RecentState>(action)
+      if (current !== request) return
+      toggle.setAttribute('aria-checked', String(enabled))
+      toggle.title = enabled ? '关闭并清空本机最近对话，不影响归档' : '开启后仅记录新的提问'
+      toggle.disabled = false
+      section.hidden = false
       const key = JSON.stringify(groups)
       if (previous !== key) {
         const focus = list.contains(document.activeElement)
@@ -62,18 +83,21 @@ export function setupRecent(failure: (message: string) => void) {
         const id = focus?.closest('li')?.dataset.group
         const provider = focus?.dataset.provider
         list.replaceChildren(...groups.map(row))
-        section.hidden = groups.length === 0
-        if (focus)
-          Array.from(list.querySelectorAll<HTMLButtonElement>('button'))
-            .find((b) => b.dataset.provider === provider && b.closest('li')?.dataset.group === id)
-            ?.focus()
+        if (focus) {
+          const target = Array.from(list.querySelectorAll<HTMLButtonElement>('button')).find(
+            (b) => b.dataset.provider === provider && b.closest('li')?.dataset.group === id,
+          )
+          target?.focus()
+        }
         previous = key
       }
       if (groups.some((g) => g.sites.some((s) => s.status === 'sending')))
-        timer = window.setTimeout(refresh, 1200)
+        timer = window.setTimeout(() => void refresh(), 1200)
     } catch {
-      failure('无法读取最近对话，请重新打开扩展。')
+      if (current === request) failure('无法更新最近对话，请重新打开扩展。')
     }
   }
+  toggle.onclick = () =>
+    void refresh({ type: 'setRecent', enabled: toggle.getAttribute('aria-checked') !== 'true' })
   void refresh()
 }

@@ -14,10 +14,17 @@ export function resolveFiles<T extends { name: string; type?: string; mime?: str
   files: T[],
   items: string[],
   replay = false,
+  verified?: ReadonlyMap<number, T>,
 ): T[] {
   if (!items.length) return []
   const used = new Set<T>()
-  const matches = items.map((label) => {
+  const matches = items.map((label, index) => {
+    const original = verified?.get(index)
+    if (original) {
+      if (used.has(original)) throw Error('附件无法逐一确认')
+      used.add(original)
+      return original
+    }
     const raw = label
       .toLowerCase()
       .trim()
@@ -54,6 +61,42 @@ export function resolveFiles<T extends { name: string; type?: string; mime?: str
     }
   if (matches.some((f) => !f)) throw Error('附件无法逐一确认')
   return matches as T[]
+}
+
+// Only files captured by a trusted user event are eligible for sending. A
+// preview can identify one of those files, never supply its own payload.
+export async function resolveSourceFiles(
+  files: File[],
+  labels: string[],
+  previewImage?: (index: number) => Promise<Blob> | undefined,
+) {
+  try {
+    return resolveFiles(files, labels)
+  } catch (error) {
+    if (!previewImage || labels.length > files.length) throw error
+    const images = files.filter((f) => f.type.startsWith('image/') && f.size > 0 && f.size <= fileLimit)
+    if (!images.length) throw error
+    const verified = new Map<number, File>()
+    const digests = new Map<File, Promise<string>>()
+    await Promise.all(
+      labels.map(async (_, i) => {
+        const preview = await previewImage(i)
+        if (!preview?.type.startsWith('image/')) return
+        const candidates = images.filter((f) => f.size === preview.size)
+        if (!candidates.length) throw error
+        const hash = await sha256(await preview.arrayBuffer())
+        for (const file of candidates) {
+          if (!digests.has(file)) digests.set(file, file.arrayBuffer().then(sha256))
+          if ((await digests.get(file)) !== hash) continue
+          if (verified.has(i)) throw error
+          verified.set(i, file)
+        }
+        if (!verified.has(i)) throw error
+      }),
+    )
+    if (!verified.size) throw error
+    return resolveFiles(files, labels, false, verified)
+  }
 }
 export async function stageFiles(id: string, files: File[]) {
   if (files.some((f) => f.size > fileLimit) || files.reduce((s, f) => s + f.size, 0) > totalLimit)
