@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN" data-palette="graphite">
+<html lang="en" data-palette="glass">
   <head>
     <meta charset="utf-8" />
     <title>ask'em</title>
@@ -12,23 +12,23 @@
         <h1>ask'em</h1>
         <small id="version"></small>
       </div>
-      <button id="toggle" type="button" role="switch" aria-label="启用 AskEm" aria-checked="false" disabled>
+      <button id="toggle" type="button" role="switch" data-label="enable" aria-checked="false" disabled>
         <span id="enabled"></span><span class="track"></span>
       </button>
     </header>
     <section id="recent" aria-labelledby="recent-label" hidden>
       <div class="row">
-        <h2 id="recent-label">最近对话</h2>
-        <label id="limit-control" hidden title="保留最近几组对话的历史，方便回看和继续同步">
-          <span>保留</span>
-          <input type="range" id="recent-limit" min="1" step="1" aria-label="最近对话保留组数" />
+        <h2 id="recent-label" data-text="recent"></h2>
+        <label id="limit-control" hidden data-tip="keepHint">
+          <span data-text="keep"></span>
+          <input type="range" id="recent-limit" min="1" step="1" data-label="limit" />
           <output for="recent-limit"></output>
         </label>
         <button
           id="recent-toggle"
           type="button"
           role="switch"
-          aria-label="记录最近对话"
+          data-label="recordRecent"
           aria-checked="false"
           disabled
         >
@@ -39,67 +39,72 @@
     </section>
     <main>
       <section class="row">
-        <h2 title="当前页始终发送，追问默认只发当前页">新对话默认同发</h2>
+        <h2 data-tip="defaultsHint" data-text="defaults"></h2>
         <div id="choices"></div>
       </section>
       <section class="row">
-        <h2 id="appearance-label">外观</h2>
-        <button id="theme-button" type="button" popovertarget="themes" title="弹窗主题" disabled>
-          石墨灰
-        </button>
-        <div id="themes" popover role="group" aria-label="弹窗主题"></div>
+        <h2 id="appearance-label" data-text="appearance"></h2>
+        <button id="theme-button" type="button" popovertarget="themes" data-tip="theme" disabled></button>
+        <div id="themes" popover role="group" data-label="theme"></div>
         <div id="appearance" role="radiogroup" aria-labelledby="appearance-label">
-          <label title="自动 · 跟随网页或系统"
-            ><input type="radio" name="appearance" value="auto" aria-label="自动" checked
+          <label data-tip="autoHint"
+            ><input type="radio" name="appearance" value="auto" data-label="auto" checked
           /></label>
-          <label title="浅色"><input type="radio" name="appearance" value="light" aria-label="浅色" /></label>
-          <label title="深色"><input type="radio" name="appearance" value="dark" aria-label="深色" /></label>
+          <label data-tip="light"
+            ><input type="radio" name="appearance" value="light" data-label="light"
+          /></label>
+          <label data-tip="dark"
+            ><input type="radio" name="appearance" value="dark" data-label="dark"
+          /></label>
         </div>
       </section>
       <section class="row">
-        <h2 title="所有站点共用。拖动页面上的胶囊即可自定义">指示栏位置</h2>
+        <h2 data-tip="positionHint" data-text="position"></h2>
         <div class="select">
-          <select id="position" aria-label="指示栏位置" disabled>
-            <option value="auto">自动避让</option>
-            <option value="above">输入框上方</option>
-            <option value="below">输入框下方</option>
-            <option value="top-left">左上角</option>
-            <option value="top-right">右上角</option>
-            <option value="bottom-left">左下角</option>
-            <option value="bottom-right">右下角</option>
-            <option value="custom" disabled>拖动胶囊自定义</option>
+          <select id="position" data-label="position" disabled>
+            <option value="auto" data-text="avoid"></option>
+            <option value="above" data-text="above"></option>
+            <option value="below" data-text="below"></option>
+            <option value="top-left" data-text="topLeft"></option>
+            <option value="top-right" data-text="topRight"></option>
+            <option value="bottom-left" data-text="bottomLeft"></option>
+            <option value="bottom-right" data-text="bottomRight"></option>
+            <option value="custom" disabled></option>
           </select>
         </div>
       </section>
       <section>
         <div class="row">
-          <h2 title="保存参与同发的对话、附件和后续追问">云端归档</h2>
+          <h2 data-tip="archiveHint" data-text="archive"></h2>
           <div class="inline">
-            <span id="state" role="status">正在连接…</span
-            ><button class="outline" id="flush" hidden>重试</button>
+            <button id="state" type="button" data-tip="manageArchive" data-text="connecting"></button>
+            <button class="outline" id="flush" hidden data-text="retry"></button>
           </div>
-        </div>
-        <div id="pair" hidden>
-          <label class="file outline" for="config"
-            >选择配对文件<input id="config" type="file" accept=".json"
-          /></label>
-          <small>请选择 worker.private.json</small>
         </div>
       </section>
     </main>
     <footer>
       <div class="row">
-        <h2 title="仅存本机，不含正文、文件名或密钥">诊断日志 <span id="count"></span></h2>
+        <h2 data-tip="logsHint"><span data-text="logs"></span> <span id="count"></span></h2>
         <div class="inline">
-          <button id="clear" title="清空日志" aria-label="清空日志" disabled></button
-          ><button id="export" class="outline" aria-label="导出日志" disabled>导出</button>
+          <button id="clear" data-tip="clearLogs" data-label="clearLogs" disabled></button
+          ><button id="export" class="outline" data-label="exportLogs" disabled>
+            <span data-text="exportLabel"></span>
+          </button>
         </div>
       </div>
       <p id="feedback" role="status"></p>
-      <p class="author">
-        by <a href="https://tuxi.dev/" target="_blank" rel="noreferrer">Tuxi</a> ·
-        <a href="mailto:one77r@gmail.com">one77r@gmail.com</a>
-      </p>
+      <div class="credits">
+        <label id="language-picker">
+          <select id="language" data-label="language" disabled>
+            <option value="auto" data-text="browser"></option>
+          </select>
+        </label>
+        <p class="author">
+          by <a href="https://tuxi.dev/" target="_blank" rel="noreferrer">Tuxi</a> ·
+          <a href="mailto:one77r@gmail.com">one77r@gmail.com</a>
+        </p>
+      </div>
     </footer>
     <script type="module" src="main.ts"></script>
   </body>

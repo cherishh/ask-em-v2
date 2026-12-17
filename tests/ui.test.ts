@@ -1,3 +1,4 @@
+import { setLanguage } from '../src/i18n'
 import { describe, expect, it } from 'vitest'
 import { groupTitle, nativeTitle, relativeTime } from '../src/shared/conversations'
 import { sanitize, reasonCode, type Diagnostic } from '../src/shared/log'
@@ -117,9 +118,11 @@ describe('recent conversations', () => {
     expect(nativeTitle('A - B')).toBe('A - B')
   })
   it('uses the first site as a fallback and distinguishes elapsed minutes from hours', () => {
+    setLanguage('zh-CN')
     expect(groupTitle({ id: 'group', members: {}, primary: 'claude', last: [] })).toBe('Claude 对话')
     expect(relativeTime(0, 45000)).toBe('刚刚')
-    expect(relativeTime(0, 120000)).toBe('2 分钟前')
-    expect(relativeTime(0, 3600000)).toBe('1 小时前')
+    expect(relativeTime(0, 120000)).toMatch(/^2\s*分钟前$/)
+    expect(relativeTime(0, 3600000)).toMatch(/^1\s*小时前$/)
+    setLanguage('auto')
   })
 })

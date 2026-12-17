@@ -1,20 +1,14 @@
 import { ask } from '../shared/protocol'
 import { norm, sameThread, type Thread, type Turn } from '../shared/model'
 
-// Never archive a visible row preceding the first explicitly linked turn.
-export function eligible(turns: Turn[], first: string, known: Set<string>) {
-  let started = false
-  return turns.filter((turn) => {
-    if (turn.key === first || known.has(turn.key)) started = true
-    if (started) known.add(turn.key)
-    return started
-  })
+// Only turns explicitly confirmed during this connection may be saved.
+export function eligible(turns: Turn[], scope: Set<string>) {
+  return turns.filter((turn) => scope.has(turn.key))
 }
 export type Extract = { key?: string; question: string; answer: string }
 export function history() {
   let current: Thread | undefined
-  const known = new Set<string>(),
-    last = new Map<string, string>()
+  const last = new Map<string, string>()
   const rich: Extract[] = []
   const pending = new Map<string, { version: string; since: number }>()
   const sentAt = new Map<string, number>()
@@ -22,7 +16,6 @@ export function history() {
     current = thread
     pending.clear()
     sentAt.clear()
-    known.clear()
     last.clear()
     rich.length = 0
   }
@@ -49,11 +42,10 @@ export function history() {
       if (rich.length > 120) rich.splice(0, rich.length - 120)
     } catch {}
   })
-  function sync(thread: Thread, turns: Turn[], scope: string | Set<string>, force = false) {
+  function sync(thread: Thread, turns: Turn[], scope: Set<string>, force = false) {
     if (!current) current = thread
     if (!sameThread(thread, current)) return
-    const allowed =
-      typeof scope === 'string' ? eligible(turns, scope, known) : turns.filter((t) => scope.has(t.key))
+    const allowed = eligible(turns, scope)
     for (const turn of allowed) {
       const matches = rich.filter((r) =>
         r.key ? r.key === turn.key : norm(r.question) === norm(turn.question),
@@ -101,5 +93,5 @@ export function history() {
       last.delete(key)
     })
   }
-  return { clear, sync, known }
+  return { clear, sync }
 }

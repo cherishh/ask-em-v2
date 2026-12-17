@@ -1,3 +1,4 @@
+import { sendLabel, uploadFailure } from './labels'
 import { changeFiles, composer, elements, turn, unique, visible, type Site } from './dom'
 
 const list = '.ds-virtual-list--printable'
@@ -18,8 +19,7 @@ export const deepseek: Site = {
     // The stop control has the exact same classes and no label. Only accept the up arrow.
     const send =
       action &&
-      (/^(send|发送)$/i.test(action.ariaLabel ?? '') ||
-        !!action.querySelector('svg[viewBox="0 0 16 16"] path[d^="M8.3125 "]'))
+      (action.matches(sendLabel) || !!action.querySelector('svg[viewBox="0 0 16 16"] path[d^="M8.3125 "]'))
     const items = elements('.ds-animated-size-item', root).filter(visible)
     const c = composer(
       ed,
@@ -37,7 +37,7 @@ export const deepseek: Site = {
       (item) =>
         elements('.ds-loading', item).some((e) =>
           e.checkVisibility({ opacityProperty: true, visibilityProperty: true }),
-        ) || /上传失败|解析失败|upload failed|failed to upload/i.test(item.innerText),
+        ) || uploadFailure.test(item.innerText),
     )
     return c
   },

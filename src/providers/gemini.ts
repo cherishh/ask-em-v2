@@ -1,13 +1,11 @@
+import { sendLabel } from './labels'
 import { composer, elements, enabled, pasteFiles, turn, unique, visible, type Site } from './dom'
 export const gemini: Site = {
   composer() {
     const ed = unique('.ql-editor[contenteditable=true][role=textbox]')
     const root = ed?.closest<HTMLElement>('.text-input-field')
     if (!ed || !root) return
-    const button = unique(
-      'button[aria-label="Send message"],button[aria-label="发送"],gem-icon-button.send-button.submit button',
-      root,
-    )
+    const button = unique(`button${sendLabel},gem-icon-button.send-button.submit button`, root)
     const items = elements('uploader-file-preview', root).filter(visible)
     return composer(ed, root, button, items)
   },

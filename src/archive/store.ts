@@ -1,7 +1,9 @@
 import { defaultLimit, parseLimit } from '../shared/retention'
 import { openDB, type DBSchema, type IDBPTransaction } from 'idb'
 import type { Group, Member, Result, Provider } from '../shared/model'
+export type Destination = { id: string; origin: string; token: string }
 export interface Write {
+  destination: string
   key: string
   body: Blob
   sha: string
@@ -11,6 +13,7 @@ export interface Write {
   retry: number
 }
 export interface Attempt {
+  destination?: string
   id: string
   sourceTab: number
   tab?: number
@@ -22,20 +25,21 @@ export interface Attempt {
   group: string
 }
 interface Schema extends DBSchema {
+  destination: { key: 'active'; value: Destination }
   outbox: { key: string; value: Write }
   groups: { key: string; value: Group; indexes: { recent: number } }
   preferences: { key: 'recentEnabled' | 'recentLimit'; value: boolean | number }
   members: { key: string; value: Member; indexes: { group: string } }
   captures: {
     key: [string, string]
-    value: { archive: string; expires: number }
+    value: { archive: string; expires: number; destination: string }
     indexes: { expires: number }
   }
   attempts: { key: string; value: Attempt }
   files: { key: string; value: { bytes: Blob; created: number } }
 }
 
-export const libraryStores = ['groups', 'members', 'preferences', 'captures'] as const
+export const libraryStores = ['groups', 'members', 'preferences', 'captures', 'destination'] as const
 type LibraryTransaction = IDBPTransaction<Schema, typeof libraryStores, 'readwrite'>
 
 export async function retention(tx: LibraryTransaction) {
@@ -60,11 +64,18 @@ export async function prune(tx: LibraryTransaction, keep: number, remove?: strin
   return dropped.length
 }
 
-export const db = openDB<Schema>('askem-2', 3, {
+export const db = openDB<Schema>('askem-2', 4, {
   upgrade(store, oldVersion, _next, tx) {
     if (!oldVersion) {
       for (const name of ['outbox', 'groups', 'members', 'attempts', 'files'] as const)
         store.createObjectStore(name)
+    }
+    // Legacy test queues have no destination identity. Never send them to a newly connected server.
+    store.createObjectStore('destination')
+    if (oldVersion) void tx.objectStore('outbox').clear()
+    if (oldVersion >= 3) {
+      void tx.objectStore('captures').clear()
+      return
     }
     const groups = tx.objectStore('groups')
     if (oldVersion < 2) {
@@ -94,11 +105,5 @@ export const db = openDB<Schema>('askem-2', 3, {
         })
       },
     )
-    // The old client may have queued obsolete routing indexes while offline.
-    const queue = tx.objectStore('outbox')
-    void queue.getAllKeys().then((keys) => {
-      for (const key of keys)
-        if (key.endsWith('/membership') || key.includes('/members/')) void queue.delete(key)
-    })
   },
 })

@@ -1,3 +1,4 @@
+import type { Language } from '../i18n/locale'
 export const home = {
   chatgpt: 'https://chatgpt.com/',
   claude: 'https://claude.ai/new',
@@ -72,6 +73,7 @@ export function availableTargets(provider: Provider, thread?: Thread, group?: Gr
 
 export type Packet = { id: string; text: string; files: FileRef[] }
 export type Intent = {
+  destination?: string
   newChat: boolean
   thread: Thread
   turn: string
@@ -86,6 +88,7 @@ export type Settings = {
   enabled: boolean
   defaults: Provider[]
   appearance?: Appearance
+  language?: Language
 }
 export const initial: Settings = { enabled: true, defaults: [] }
 export const fileLimit = 25 * 1024 * 1024

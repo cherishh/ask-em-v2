@@ -1,22 +1,22 @@
-import { el } from '../ui/controls'
+import { el } from './controls'
 
 // Only the outer 4.5 CSS pixels refract. The two channels encode how far
-// to sample toward the capsule's center line, with 50% gray meaning no shift.
-function displacement(width: number, height: number) {
+// to sample inward from the rounded edge, with 50% gray meaning no shift.
+function displacement(width: number, height: number, corner: number) {
   const canvas = el('canvas')
   const w = (canvas.width = 2 * width)
   const h = (canvas.height = 2 * height)
   const ctx = canvas.getContext('2d')
   if (!ctx) return
   const pixels = ctx.createImageData(w, h)
-  const radius = h / 2
+  const radius = Math.min(w / 2, h / 2, corner * 2)
   for (let y = 0; y < h; y++) {
+    const dy = y + 0.5 - Math.min(h - radius, Math.max(radius, y + 0.5))
     for (let x = 0; x < w; x++) {
       const dx = x + 0.5 - Math.min(w - radius, Math.max(radius, x + 0.5))
-      const dy = y + 0.5 - radius
       const distance = Math.hypot(dx, dy)
       const strength = Math.max(0, 1 - (radius - distance) / 9) ** 2
-      const scale = (126 * strength) / distance
+      const scale = distance ? (126 * strength) / distance : 0
       const index = (y * w + x) * 4
       pixels.data[index] = 127.5 - dx * scale
       pixels.data[index + 1] = 127.5 - dy * scale
@@ -27,10 +27,10 @@ function displacement(width: number, height: number) {
   return canvas.toDataURL()
 }
 
-function bevel(strip: HTMLElement, signal: AbortSignal) {
+function bevel(surface: HTMLElement, signal: AbortSignal, id = 'askem-bevel') {
   const svg = new DOMParser().parseFromString(
     `<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" style="position:absolute">
-      <filter id="askem-bevel" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+      <filter id="${id}" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
         <feImage preserveAspectRatio="none" result="field"/>
         <feDisplacementMap in="SourceGraphic" in2="field" scale="14" xChannelSelector="R" yChannelSelector="G"/>
       </filter>
@@ -39,28 +39,33 @@ function bevel(strip: HTMLElement, signal: AbortSignal) {
   ).documentElement
   const filter = document.importNode(svg, true)
   const field = filter.querySelector('feImage')!
-  strip.before(filter)
-  // No animation loop. Regenerate only when switching between compact and regular sizes.
+  surface.before(filter)
+  // No animation loop. Regenerate only when the visible surface changes size.
   const resize = new ResizeObserver(() => {
-    const { offsetWidth: width, offsetHeight: height } = strip
+    const { offsetWidth: width, offsetHeight: height } = surface
     if (
       !width ||
       !height ||
       (field.getAttribute('width') === String(width) && field.getAttribute('height') === String(height))
     )
       return
-    const map = displacement(width, height)
+    const map = displacement(width, height, parseFloat(getComputedStyle(surface).borderTopLeftRadius))
     if (!map) return
     field.setAttribute('width', String(width))
     field.setAttribute('height', String(height))
     field.setAttribute('href', map)
-    strip.style.setProperty('--bevel', 'url(#askem-bevel)')
+    surface.style.setProperty('--bevel', `url(#${id})`)
   })
-  resize.observe(strip)
-  signal.addEventListener('abort', () => resize.disconnect())
+  resize.observe(surface)
+  signal.addEventListener('abort', () => {
+    resize.disconnect()
+    surface.style.removeProperty('--bevel')
+    filter.remove()
+  })
 }
 
 export function glass(strip: HTMLElement, signal: AbortSignal) {
+  strip.classList.add('glass-strip')
   bevel(strip, signal)
   const light = el('span', 'light')
   const glint = el('span')
@@ -70,6 +75,11 @@ export function glass(strip: HTMLElement, signal: AbortSignal) {
   lens.append(bubble)
   light.ariaHidden = lens.ariaHidden = 'true'
   strip.prepend(light, lens)
+  signal.addEventListener('abort', () => {
+    strip.classList.remove('glass-strip')
+    light.remove()
+    lens.remove()
+  })
 
   // Keep the lens alive when a selection redraws the buttons. Read positions
   // from the actual layout so the same motion works in compact mode.
@@ -143,4 +153,20 @@ export function glass(strip: HTMLElement, signal: AbortSignal) {
     },
     { signal },
   )
+}
+
+// Dispose of the refraction filter and pointer listeners when leaving Liquid Glass.
+export function glassEffect(strip: HTMLElement, panel?: HTMLElement) {
+  let active: AbortController | undefined
+  return (enabled: boolean) => {
+    if (enabled === !!active) return
+    if (enabled) {
+      active = new AbortController()
+      glass(strip, active.signal)
+      if (panel) bevel(panel, active.signal, 'askem-panel-bevel')
+    } else {
+      active?.abort()
+      active = undefined
+    }
+  }
 }

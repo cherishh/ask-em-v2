@@ -3,18 +3,20 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 
-import { ARCHIVE_ORIGIN as origin } from '../src/shared/endpoint.ts'
-const { ARCHIVE_KEY } = JSON.parse(readFileSync(new URL('../worker.private.json', import.meta.url), 'utf8'))
+const config = process.env.ASKEM_READER || new URL('./reader.private.json', import.meta.url)
+const { origin, token } = JSON.parse(readFileSync(config, 'utf8'))
+assert.equal(new URL(origin).origin, origin)
+assert.ok(origin.startsWith('https://') && token, 'Invalid reader configuration')
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex')
 const [group, option] = process.argv.slice(2)
 if ((group && !/^[\da-f-]{36}$/.test(group)) || (option && option !== '--json'))
-  throw Error('Usage: pnpm archive [group-id [--json]]')
+  throw Error('Usage: node archive.mjs [group-id [--json]]')
 
 async function get(key) {
   const url = new URL(key, origin)
   assert.equal(url.origin, origin)
   const res = await fetch(url, {
-    headers: { Authorization: 'Bearer ' + ARCHIVE_KEY },
+    headers: { Authorization: 'Bearer ' + token },
     redirect: 'error',
     signal: AbortSignal.timeout(60000),
   })

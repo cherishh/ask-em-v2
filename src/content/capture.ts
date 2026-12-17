@@ -1,3 +1,4 @@
+import { isRemoveLabel } from '../providers/labels'
 import { report } from './log'
 import { reasonCode } from '../shared/log'
 import { identify, norm, sameThread, type Group, type Provider, type Thread } from '../shared/model'
@@ -7,6 +8,7 @@ import { newTurn, until } from './delivery'
 import { resolveSourceFiles, stageFiles } from './files'
 
 export interface CaptureState {
+  destination: () => string | undefined
   targets: () => Provider[]
   group: () => Group | undefined
   allowed: () => boolean
@@ -46,7 +48,8 @@ export function listen(site: Site, state: CaptureState) {
       if (!event.isTrusted || !files.length || !(event.target instanceof Element)) return
       const c = site.composer()
       const remove = event.target.closest('button')?.ariaLabel
-      if (!c?.root.contains(event.target) || !remove || !/^(remove |close |移除|删除)/i.test(remove)) return
+      if (!c?.root.contains(event.target) || !remove || (!isRemoveLabel(remove) && !/^close /i.test(remove)))
+        return
       const snapshot = files
       setTimeout(() => {
         const current = site.composer()
@@ -95,6 +98,7 @@ export function listen(site: Site, state: CaptureState) {
       issue = '附件与草稿不匹配，未同发'
       return []
     })
+    const destination = state.destination()
     const prior = new Set(site.turns().map((t) => t.key))
     const id = crypto.randomUUID()
     const started = Date.now()
@@ -156,7 +160,7 @@ export function listen(site: Site, state: CaptureState) {
         if (unsafePage() || !sameThread(identify(location.href)?.thread, thread)) throw Error('已离开原会话')
         const result = await ask<{ group?: Group; issue?: string } | undefined>({
           type: 'submit',
-          intent: { newChat: !page.thread, thread, turn: turn.key, targets, payload, issue },
+          intent: { destination, newChat: !page.thread, thread, turn: turn.key, targets, payload, issue },
         })
         if (onSource()) state.update(result?.group, result?.issue)
       } catch (e) {

@@ -1,3 +1,4 @@
+import type { Palette } from './palette'
 import type { Diagnostic } from './log'
 import type { Point, Position } from './placement'
 import type {
@@ -16,6 +17,7 @@ export type RecentState = { enabled: boolean; limit: number; groups: RecentGroup
 export type RecentGroup = {
   id: string
   title: string
+  primary: Provider
   at: number
   sites: { provider: Provider; status?: Outcome | 'sending' }[]
 }
@@ -31,7 +33,9 @@ export type Request =
   | { type: 'observed'; thread: Thread; turn: Turn; source: 'page' | 'network' }
   | { type: 'settings'; settings: Settings }
   | { type: 'pin'; point: Point }
-  | { type: 'pair'; key: string }
+  | { type: 'pair'; origin: string; token: string }
+  | { type: 'disconnect'; id: string; discard: boolean }
+  | { type: 'archiveSettings' }
   | { type: 'switch'; thread: Thread; target: Provider; submitId?: string }
   | { type: 'recent' }
   | { type: 'setRecent'; enabled: boolean }
@@ -40,13 +44,15 @@ export type Request =
   | { type: 'openRecent'; group: string; target: Provider }
   | { type: 'diagnostic'; entry: Diagnostic }
   | { type: 'status' | 'flush' | 'logs' | 'clearLogs' }
-export type ArchiveStatus = { paired: boolean; pending: number; failure?: string }
+export type ArchiveStatus = { destination?: string; paired: boolean; pending: number; failure?: string }
 export type Refresh =
   | { type: 'linked' }
   | { type: 'archiveChanged'; archive: ArchiveStatus }
+  | { type: 'paletteChanged'; palette: Palette }
   | { type: 'positionChanged'; position: Position }
 export type Status = ArchiveStatus & {
   settings: Settings
+  palette?: Palette
   position?: Position
   logCount?: number
   finishing?: { turn: string; expires: number }[]

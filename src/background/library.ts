@@ -17,13 +17,17 @@ export async function findGroup(thread: Thread): Promise<Group | undefined> {
 
 // Exact turns can finish even if their group is removed while the answer streams.
 // No site URL, title or set of peers is exposed to routing through these records.
-export async function finishing(thread: Thread) {
+export async function finishing(thread: Thread, group?: string) {
   const key = await threadKey(thread)
   const range = IDBKeyRange.bound([key], [key, []])
   const captures = (await db).transaction('captures').store
   const turns = []
   for (let c = await captures.openCursor(range); c; c = await c.continue()) {
-    if (c.value.expires > Date.now()) turns.push({ turn: c.key[1], expires: c.value.expires })
+    if (c.value.archive === group || c.value.expires > Date.now())
+      turns.push({
+        turn: c.key[1],
+        expires: c.value.archive === group ? Number.MAX_SAFE_INTEGER : c.value.expires,
+      })
   }
   return turns
 }
@@ -32,6 +36,7 @@ export async function join(
   groupId: string,
   thread: Thread,
   turn: string,
+  destination: string | undefined,
   submission?: { at: number; targets: Provider[]; create: boolean },
 ) {
   const key = await threadKey(thread)
@@ -62,7 +67,10 @@ export async function join(
     await tx.objectStore('members').put(member, key)
     await groups.put(group, groupId)
   }
-  await tx.objectStore('captures').put({ archive: groupId, expires: Date.now() + 3600000 }, [key, turn])
+  if (destination && (await tx.objectStore('destination').get('active'))?.id === destination)
+    await tx
+      .objectStore('captures')
+      .put({ destination, archive: groupId, expires: Date.now() + 3600000 }, [key, turn])
   await tx.done
   if (dropped) linksChanged.dispatchEvent(new Event('change'))
   return group
@@ -72,10 +80,16 @@ export async function saveTurn(thread: Thread, turn: Turn, source: 'network' | '
   if (!turn.key || (!norm(turn.answer) && !turn.parts.length)) return
   const key = await threadKey(thread)
   const store = await db
-  const member = await store.get('members', key)
-  const capture = !member && (await store.get('captures', [key, turn.key]))
-  const group = member?.group ?? (capture && capture.expires > Date.now() ? capture.archive : undefined)
-  if (!group) return
+  const capture = await store.get('captures', [key, turn.key])
+  if (!capture) return
+  const group = capture.archive
+  if (capture.expires <= Date.now() && (await store.get('members', key))?.group !== group) return
   const revision = await sha256(JSON.stringify({ turn, source }))
-  await record('threads/' + key + '/messages/' + revision, { thread, group, source, turn, revision })
+  await record(capture.destination, 'threads/' + key + '/messages/' + revision, {
+    thread,
+    group,
+    source,
+    turn,
+    revision,
+  })
 }

@@ -1,0 +1,12 @@
+{
+  "name": "askem-archive",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "setup": "node setup.mjs",
+    "archive": "node archive.mjs",
+    "check": "node check.mjs",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": { "wrangler": "4.172.1" }
+}

@@ -68,7 +68,11 @@ export function newTurn(turns: Turn[], baseline: Set<string>, text: string, file
     expected = norm(text)
   if (!expected) return files ? turn : undefined
   if (query === expected || (files && query.includes(expected))) return turn
-  if (query.replace(/^(You said:?|你说[：:])\s*/i, '') === expected) return turn
+  if (
+    query.replace(/^(You said:?|(?:你说|你說|您說|あなた|나의 말|Dijiste|Tú dijiste)[：:])\s*/i, '') ===
+    expected
+  )
+    return turn
 }
 function complete(items: string[], files: FileRef[]) {
   if (items.length !== files.length) return false

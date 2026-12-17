@@ -1,4 +1,6 @@
-import { Download, Monitor, Moon, Sun, Trash2 } from 'lucide'
+import { issueText, locale, onLanguageChange, setLanguage, t, type Key } from '../../i18n'
+import { languages, type Language } from '../../i18n/locale'
+import { Globe, Download, Monitor, Moon, Sun, Trash2 } from 'lucide'
 import { ask, type Status } from '../../shared/protocol'
 import { providers, type Appearance, type Settings } from '../../shared/model'
 import { logLimit, type LogEntry } from '../../shared/log'
@@ -9,6 +11,25 @@ import { setupRecent } from './recent'
 import { setupThemes } from './themes'
 
 const get = (id: string) => document.getElementById(id)!
+const language = get('language') as HTMLSelectElement
+language.before(icon(Globe))
+for (const [code, label] of Object.entries(languages)) {
+  const option = new Option(label, code)
+  option.lang = code
+  language.add(option)
+}
+language.onchange = () => void save({ ...settings, language: language.value as Language })
+function translatePopup() {
+  document.documentElement.lang = locale
+  for (const node of document.querySelectorAll<HTMLElement>('[data-label],[data-tip],[data-text]')) {
+    const { label, tip, text } = node.dataset
+    if (label) node.setAttribute('aria-label', t(label as Key))
+    if (tip) node.title = t(tip as Key)
+    if (text) node.textContent = t(text as Key)
+  }
+}
+translatePopup()
+onLanguageChange(translatePopup)
 const theme = followTheme(document.documentElement)
 const appearance = document.querySelectorAll<HTMLInputElement>('#appearance input')
 const icons = { auto: Monitor, light: Sun, dark: Moon }
@@ -21,7 +42,7 @@ for (const input of appearance) {
 const version = chrome.runtime.getManifest().version
 const state = get('state')
 const feedback = get('feedback')
-const config = get('config') as HTMLInputElement
+const archiveButton = get('state')
 const toggle = get('toggle') as HTMLButtonElement
 const download = get('export') as HTMLButtonElement
 const clear = get('clear') as HTMLButtonElement
@@ -32,8 +53,8 @@ let confirmTimer = 0
 get('version').textContent = 'v' + version
 download.prepend(icon(Download))
 clear.append(icon(Trash2))
-void setupThemes(() => notify('无法读取或保存弹窗主题，请重试。', true))
-void setupPosition(() => notify('无法读取或保存位置，请重试。', true))
+void setupThemes(() => notify(t('themeError'), true))
+void setupPosition(() => notify(t('positionError'), true))
 setupRecent((message) => notify(message, true))
 
 function notify(text: string, error = false) {
@@ -47,22 +68,29 @@ function notify(text: string, error = false) {
 }
 
 function showCount(n?: number) {
-  get('count').textContent = n === undefined ? '不可用' : n + ' 条'
-  get('count').title = '最多保留 ' + logLimit + ' 条'
+  get('count').textContent = n === undefined ? t('unavailable') : t('logCount', n)
+  get('count').title = t('logLimit', logLimit)
   download.disabled = n === undefined
   clear.disabled = !n
 }
 function draw() {
   const focus = document.activeElement?.getAttribute('aria-label')
+  setLanguage(settings.language)
+  language.disabled = false
+  language.value = settings.language ?? 'auto'
+  get('language-picker').title = t('language') + ' · ' + (language.selectedOptions[0]?.text ?? t('browser'))
   toggle.disabled = false
-  get('enabled').textContent = settings.enabled ? '已启用' : '已暂停'
+  get('enabled').textContent = settings.enabled ? t('enabled') : t('paused')
   toggle.setAttribute('aria-checked', String(settings.enabled))
-  get('choices').replaceChildren(
+  // Keep the glass overlay and its motion intact when the selection changes.
+  const choices = get('choices')
+  choices.querySelector('.toggle-group')?.remove()
+  choices.append(
     providerGroup(
       providers,
       settings.defaults,
       (defaults) => void save({ ...settings, defaults }),
-      '新对话默认同发给',
+      t('defaultSites'),
     ),
   )
   const mode = settings.appearance ?? 'auto'
@@ -78,11 +106,14 @@ function draw() {
 }
 function cloud(s: Status) {
   const { paired, pending, failure } = s
-  state.className = failure || !paired ? 'error' : 'paired'
-  state.textContent = [paired ? '已配对' : '未配对', pending ? pending + ' 项待存' : '', failure]
+  state.className = failure ? 'error' : paired ? 'paired' : 'off'
+  state.textContent = [
+    paired ? t('paired') : t('archiveOff'),
+    pending ? t('pending', pending) : '',
+    failure && issueText(failure),
+  ]
     .filter(Boolean)
     .join(' · ')
-  get('pair').hidden = paired
   flush.hidden = !pending || !paired
   showCount(s.logCount)
 }
@@ -93,44 +124,39 @@ async function refresh() {
   cloud(s)
 }
 async function save(prefs: Settings) {
+  const changedLanguage = prefs.language !== settings.language
   settings = prefs
   draw()
   try {
     await ask({ type: 'settings', settings: prefs })
+    if (changedLanguage) {
+      resetClear()
+      feedback.textContent = ''
+      cloud(await ask<Status>({ type: 'status' }))
+    }
   } catch {
-    notify('未能保存设置，请重试。', true)
+    notify(t('saveError'), true)
     await refresh()
   }
 }
 toggle.onclick = () => void save({ ...settings, enabled: !settings.enabled })
 flush.onclick = async () => {
   flush.disabled = true
-  state.textContent = '正在重试…'
+  state.textContent = t('retrying')
   try {
     await ask({ type: 'flush' })
     await refresh()
   } catch {
-    state.textContent = '未能重试'
+    state.textContent = t('retryError')
     state.className = 'error'
   } finally {
     flush.disabled = false
   }
 }
-config.onchange = async () => {
-  try {
-    const file = config.files?.[0]
-    if (!file || file.size > 1024) throw Error()
-    const key = JSON.parse(await file.text()).ARCHIVE_KEY
-    state.textContent = '正在验证…'
-    await ask({ type: 'pair', key })
-    await refresh()
-  } catch {
-    state.textContent = '配对失败，请检查文件和网络'
-    state.className = 'error'
-  } finally {
-    config.value = ''
-  }
-}
+window.addEventListener('focus', () => {
+  if (settings) void refresh()
+})
+archiveButton.onclick = () => void chrome.tabs.create({ url: chrome.runtime.getURL('/archive.html') })
 download.onclick = async () => {
   download.disabled = true
   try {
@@ -158,9 +184,9 @@ download.onclick = async () => {
     a.click()
     window.setTimeout(() => URL.revokeObjectURL(a.href), 10000)
     showCount(entries.length)
-    notify('已请求下载 ' + entries.length + ' 条诊断日志。')
+    notify(t('downloaded', entries.length))
   } catch {
-    notify('导出失败，请稍后重试。', true)
+    notify(t('exportError'), true)
   } finally {
     download.disabled = false
   }
@@ -169,14 +195,14 @@ function resetClear() {
   clearTimeout(confirmTimer)
   confirmTimer = 0
   clear.classList.remove('confirm')
-  clear.setAttribute('aria-label', '清空日志')
+  clear.setAttribute('aria-label', t('clearLogs'))
   clear.replaceChildren(icon(Trash2))
 }
 clear.onclick = async () => {
   if (!confirmTimer) {
     clear.classList.add('confirm')
-    clear.setAttribute('aria-label', '确认清空日志')
-    clear.textContent = '确认清空'
+    clear.setAttribute('aria-label', t('confirmLogs'))
+    clear.textContent = t('confirm')
     confirmTimer = window.setTimeout(resetClear, 4000)
     return
   }
@@ -184,12 +210,12 @@ clear.onclick = async () => {
   try {
     await ask({ type: 'clearLogs' })
     showCount(0)
-    notify('已清空本机诊断日志。')
+    notify(t('cleared'))
   } catch {
-    notify('清空失败，请重试。', true)
+    notify(t('clearError'), true)
   }
 }
 void refresh().catch(() => {
-  state.textContent = '无法连接扩展后台'
+  state.textContent = t('offline')
   state.className = 'error'
 })

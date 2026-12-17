@@ -1,3 +1,4 @@
+import { attachmentName } from '../providers/labels'
 import { ask, sendChunk } from '../shared/protocol'
 import {
   chunkSize,
@@ -25,10 +26,7 @@ export function resolveFiles<T extends { name: string; type?: string; mime?: str
       used.add(original)
       return original
     }
-    const raw = label
-      .toLowerCase()
-      .trim()
-      .replace(/^(?:remove\s+|移除\s*|删除\s*)/i, '')
+    const raw = attachmentName(label.toLowerCase().trim())
     // Only a replay into a verified empty composer can accept collision suffixes.
     const name = replay ? raw.replace(/\s*\(\d+\)(?=\.[a-z0-9]+(?:\s|$))/g, '') : raw
     const candidates = files.filter((f) => {
@@ -53,7 +51,10 @@ export function resolveFiles<T extends { name: string; type?: string; mime?: str
       if (
         images.length === 1 &&
         files.length === items.length &&
-        (!items[i] || /^(remove attachment|remove image|image|移除附件)$/i.test(items[i]!))
+        (!items[i] ||
+          /^(remove attachment|remove image|image|移除附件|移除圖片|移除图片|画像を削除|添付ファイルを削除|이미지 삭제|첨부파일 삭제|(?:quitar|eliminar) (?:imagen|archivo adjunto))$/i.test(
+            items[i]!,
+          ))
       ) {
         matches[i] = images[0]!
         used.add(images[0]!)

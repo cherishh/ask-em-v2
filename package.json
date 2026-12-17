@@ -1,17 +1,18 @@
 {
   "name": "ask-em-v2",
   "private": true,
-  "version": "0.2.14",
+  "version": "0.3.0",
   "type": "module",
   "scripts": {
     "dev": "wxt",
     "build": "wxt build -b chrome",
     "test": "vitest run",
     "typecheck": "wxt prepare && tsc --noEmit && pnpm worker:types && tsc -p worker",
-    "worker:types": "wrangler types worker/env.d.ts",
-    "worker:dev": "wrangler dev",
+    "worker:types": "wrangler types --config worker/wrangler.jsonc worker/env.d.ts",
+    "worker:dev": "wrangler dev --config worker/wrangler.jsonc",
     "e2e": "node tests/gemini-idle.mjs && node tests/background-list.mjs && node tests/browser.mjs",
-    "archive": "node scripts/archive.mjs"
+    "archive": "node worker/archive.mjs",
+    "archive:setup": "node worker/setup.mjs"
   },
   "dependencies": {
     "@lobehub/icons-static-svg": "^1.107.0",

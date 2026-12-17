@@ -43,6 +43,10 @@ export default defineContentScript({
     if (window.top !== window) return
     if (location.hostname === 'gemini.google.com') installGeminiIdleDeadline()
     // The page never receives archive credentials or a privileged extension API.
+    let enabled = false
+    document.addEventListener('askem:archive', (e) => {
+      enabled = (e as CustomEvent).detail === true
+    })
     let scope = ''
     document.addEventListener('askem:scope', (event) => {
       scope = (event as CustomEvent).detail === location.pathname ? location.pathname : ''
@@ -101,7 +105,7 @@ export default defineContentScript({
     window.fetch = function (...args) {
       const path = location.pathname
       const result = nativeFetch.apply(this, args)
-      void result.then((res) => inspect(res, path)).catch(() => {})
+      if (enabled) void result.then((res) => inspect(res, path)).catch(() => {})
       return result
     }
   },

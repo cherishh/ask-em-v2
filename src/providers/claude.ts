@@ -1,4 +1,5 @@
-import { changeFiles, composer, elements, turn, unique, visible, type Site } from './dom'
+import { sendLabel } from './labels'
+import { changeFiles, composer, elements, turn, unique, attachmentButtons, type Site } from './dom'
 export const claude: Site = {
   composer() {
     const ed = unique(
@@ -7,13 +8,10 @@ export const claude: Site = {
     const root = ed?.closest<HTMLElement>('form,[data-composer-card-holder]')
     if (!ed || !root) return
     const button = unique(
-      'button[aria-label^="Send" i],button[aria-label^="发送"],button[data-testid="send-button"]',
+      `button[aria-label^="Send" i],button[aria-label^="发送"],button[data-testid="send-button"],button${sendLabel}`,
       root,
     )
-    const items = elements(
-      'button[aria-label^="Remove " i],button[aria-label^="移除"],button[aria-label^="删除"]',
-      root,
-    ).filter(visible)
+    const items = attachmentButtons(root)
     const draft = composer(ed, root, button, items)
     draft.previewImage = (index) => {
       const card = items[index]?.closest('[data-testid="file-thumbnail"]')

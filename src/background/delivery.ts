@@ -121,7 +121,7 @@ async function deliver(intent: Intent, a: Attempt, expected?: Thread): Promise<R
               (expected && !sameThread(expected, reply.thread))
             )
               return { outcome: 'uncertain', reason: '会话已切换' }
-            const updated = await join(a.group, reply.thread, reply.turn)
+            const updated = await join(a.group, reply.thread, reply.turn, a.destination)
             if (!expected && updated.activeAt) void refreshPeers(updated, tab.id).catch(() => {})
             await chrome.tabs
               .sendMessage(tab.id, { type: 'linked', turn: reply.turn, url: reply.thread.url })
@@ -153,7 +153,7 @@ export async function finish(a: Attempt, result: Result) {
   })
   a.result = result
   await (await db).put('attempts', a, a.id + ':' + a.provider)
-  await record('groups/' + a.group + '/events/' + crypto.randomUUID(), {
+  await record(a.destination, 'groups/' + a.group + '/events/' + crypto.randomUUID(), {
     at: Date.now(),
     submitId: a.id,
     provider: a.provider,
@@ -174,20 +174,26 @@ export async function submit(sourceTab: number, intent: Intent) {
   const warning = skipped ? '未关联的站点已跳过' : undefined
   if (!targets.length && !existingGroup) return warning ? { issue: warning } : undefined
   const at = Date.now()
-  const group = await join(existingGroup?.id ?? crypto.randomUUID(), thread, intent.turn, {
-    at,
-    targets,
-    create: intent.newChat && !existingGroup,
-  })
+  const group = await join(
+    existingGroup?.id ?? crypto.randomUUID(),
+    thread,
+    intent.turn,
+    intent.destination,
+    {
+      at,
+      targets,
+      create: intent.newChat && !existingGroup,
+    },
+  )
   void chrome.tabs
     .sendMessage(sourceTab, { type: 'linked', turn: intent.turn, url: thread.url })
     .catch(() => {})
   try {
-    await acceptFiles(sourceTab, payload)
+    await acceptFiles(sourceTab, payload, intent.destination)
   } catch (e) {
     intent.issue = message(e)
   }
-  await record('groups/' + group.id + '/broadcasts/' + payload.id, {
+  await record(intent.destination, 'groups/' + group.id + '/broadcasts/' + payload.id, {
     at,
     thread,
     turn: intent.turn,
@@ -209,6 +215,7 @@ export async function submit(sourceTab: number, intent: Intent) {
   const jobs = targets.map((provider) => ({
     provider,
     group: group.id,
+    destination: intent.destination,
     id: payload.id,
     sourceTab,
     started: Date.now(),

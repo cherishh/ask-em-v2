@@ -1,3 +1,4 @@
+import { isRemoveLabel } from './labels'
 import type { Part, Turn } from '../shared/model'
 export const visible = (e: HTMLElement) =>
   e.isConnected && e.offsetWidth > 0 && e.offsetHeight > 0 && getComputedStyle(e).visibility !== 'hidden'
@@ -7,6 +8,9 @@ export function elements(selector: string, root: ParentNode = document) {
 export function unique(selector: string, root: ParentNode = document) {
   const matches = elements(selector, root).filter(visible)
   return matches.length === 1 ? matches[0] : undefined
+}
+export function attachmentButtons(root: HTMLElement) {
+  return elements('button[aria-label]', root).filter((e) => isRemoveLabel(e.ariaLabel ?? '') && visible(e))
 }
 export function label(e: HTMLElement) {
   return [
@@ -124,7 +128,12 @@ export function composer(
     ed,
     root,
     button,
-    attachments: items.map(label),
+    // Use the complete remove label before any repeated text from the thumbnail.
+    attachments: items.map((item) =>
+      item.matches('button') && item.ariaLabel && isRemoveLabel(item.ariaLabel)
+        ? item.ariaLabel
+        : label(item),
+    ),
     uploading: elements('[role=progressbar],mat-spinner,[aria-busy=true]', root).some(visible),
   }
 }
@@ -139,7 +148,10 @@ export function unsafePage() {
       '[data-testid="temporary-chat-label"],chat-window.is-temporary-chat,[data-test-id="temp-chat-button"].temp-chat-on',
     ) ||
     elements('button,a[href*="/login"]').some(
-      (x) => /^(log in|sign in|sign up|登录|登入)$/i.test(x.textContent?.trim() || '') && visible(x),
+      (x) =>
+        /^(log in|sign in|sign up|登录|登入|註冊|ログイン|新規登録|로그인|회원가입|iniciar sesión|registrarse)$/i.test(
+          x.textContent?.trim() || '',
+        ) && visible(x),
     )
   )
 }
@@ -149,7 +161,7 @@ export function blockedComposer(c: Composer) {
     (c.ed instanceof HTMLTextAreaElement ? c.ed.disabled || c.ed.readOnly : !c.ed.isContentEditable) ||
     !!c.ed.closest('[inert],[aria-disabled=true]') ||
     elements(
-      'button[aria-label*="stop" i],button[aria-label*="停止"],[data-testid="stop-button"]',
+      'button[aria-label*="stop" i],button[aria-label*="停止"],button[aria-label*="중지"],button[aria-label^="Detener" i],[data-testid="stop-button"]',
       c.root,
     ).some(visible)
   )

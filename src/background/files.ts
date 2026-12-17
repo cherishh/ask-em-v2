@@ -12,7 +12,7 @@ export async function stage(tab: number, id: string, sha: string, offset: number
   if (blob.size > fileLimit) throw Error('单个文件不能超过 25 MB')
   await store.put('files', { bytes: blob, created: Date.now() }, key)
 }
-export async function acceptFiles(tab: number, packet: Packet) {
+export async function acceptFiles(tab: number, packet: Packet, destination?: string) {
   const store = await db
   if (packet.files.reduce((s, f) => s + f.size, 0) > totalLimit) throw Error('附件总量超过 50 MB')
   for (const file of packet.files) {
@@ -23,7 +23,7 @@ export async function acceptFiles(tab: number, packet: Packet) {
       (await sha256(await chunk.bytes.arrayBuffer())) !== file.sha
     )
       throw Error('附件校验失败')
-    await enqueue('assets/' + file.sha, chunk.bytes, file.sha)
+    await enqueue(destination, 'assets/' + file.sha, chunk.bytes, file.sha)
   }
 }
 export async function readChunk(tab: number, id: string, sha: string, offset: number) {
@@ -38,9 +38,12 @@ export async function readChunk(tab: number, id: string, sha: string, offset: nu
 export async function cleanup() {
   const store = await db
   const before = Date.now() - 3600000
-  const tx = store.transaction('captures', 'readwrite')
-  for (const key of await tx.store.index('expires').getAllKeys(IDBKeyRange.upperBound(Date.now())))
-    await tx.store.delete(key)
+  const tx = store.transaction(['captures', 'members'], 'readwrite')
+  for (const key of await tx
+    .objectStore('captures')
+    .index('expires')
+    .getAllKeys(IDBKeyRange.upperBound(Date.now())))
+    if (!(await tx.objectStore('members').get(key[0]))) await tx.objectStore('captures').delete(key)
   await tx.done
   for (const key of await store.getAllKeys('files')) {
     if ((await store.get('files', key))!.created < before) await store.delete('files', key)

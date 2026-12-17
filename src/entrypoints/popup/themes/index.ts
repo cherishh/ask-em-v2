@@ -1,5 +1,9 @@
+import { onLanguageChange, t } from '../../../i18n'
 import { ChevronDown } from 'lucide'
 import { el, icon } from '../../../ui/controls'
+import { defaultPalette, paletteFor, palettes, type Palette } from '../../../shared/palette'
+import { glassEffect } from '../../../ui/glass'
+import crystal from './glass.svg?raw'
 import flight from './flight.svg?raw'
 import orbit from './flight-detail.svg?raw'
 import sunday from './sunday.svg?raw'
@@ -11,24 +15,16 @@ import court from './tennis-detail.svg?raw'
 import prism from './prism.svg?raw'
 import petals from './prism-detail.svg?raw'
 
-interface Theme {
-  id: string
-  name: string
-  mark?: string
-  detail?: string
+const artworkByPalette: Record<Palette, { mark?: string; detail?: string }> = {
+  glass: { mark: crystal },
+  classic: {},
+  flight: { mark: flight, detail: orbit },
+  sunday: { mark: sunday },
+  radio: { mark: radio, detail: meter },
+  chat: { mark: chat },
+  tennis: { mark: tennis, detail: court },
+  prism: { mark: prism, detail: petals },
 }
-
-const graphite: Theme = { id: 'graphite', name: '石墨灰' }
-const themes: Theme[] = [
-  graphite,
-  { id: 'classic', name: '经典' },
-  { id: 'flight', name: '夜航', mark: flight, detail: orbit },
-  { id: 'sunday', name: '星期日刊', mark: sunday },
-  { id: 'radio', name: '调频电台', mark: radio, detail: meter },
-  { id: 'chat', name: '七嘴八舌', mark: chat },
-  { id: 'tennis', name: '发球局', mark: tennis, detail: court },
-  { id: 'prism', name: '万花筒', mark: prism, detail: petals },
-]
 
 // Only local, bundled artwork is parsed. Storage contains just the theme ID.
 function artwork(svg: string) {
@@ -42,11 +38,12 @@ export async function setupThemes(onError: () => void) {
   const brand = document.querySelector<HTMLElement>('.brand')!
   const logo = brand.querySelector('img')!
   const header = document.querySelector('header')!
-  const options = themes.map(({ id, name, mark }) => {
+  const options = palettes.map((id) => {
+    const { mark } = artworkByPalette[id]
     const option = el('button')
     option.type = 'button'
     option.dataset.palette = id
-    option.append(mark ? artwork(mark) : logo.cloneNode(), name)
+    option.append(mark ? artwork(mark) : logo.cloneNode(), t(id))
     option.onclick = async () => {
       menu.hidePopover()
       apply(id)
@@ -61,31 +58,37 @@ export async function setupThemes(onError: () => void) {
     return option
   })
 
-  let active: Theme | undefined
+  let active: Palette | undefined
+  const setGlass = glassEffect(document.getElementById('choices')!)
   function apply(value: unknown) {
-    const current = themes.find((t) => t.id === value) ?? graphite
-    if (active === current) return
-    active = current
-    document.documentElement.dataset.palette = current.id
+    const id = paletteFor(value)
+    if (active === id) return
+    active = id
+    const current = artworkByPalette[id]
+    setGlass(id === 'glass')
+    document.documentElement.dataset.palette = id
     header.querySelector('.scenery, .meter')?.remove()
     if (current.detail) header.prepend(artwork(current.detail))
     brand.querySelector('.mark')?.remove()
     logo.hidden = !!current.mark
     if (current.mark) brand.prepend(artwork(current.mark))
-    trigger.replaceChildren(
-      current.mark ? artwork(current.mark) : logo.cloneNode(),
-      current.name,
-      icon(ChevronDown),
-    )
-    trigger.setAttribute('aria-label', '弹窗主题 · ' + current.name)
-    for (const option of options)
-      option.setAttribute('aria-pressed', String(option.dataset.palette === current.id))
+    trigger.replaceChildren(current.mark ? artwork(current.mark) : logo.cloneNode(), t(id), icon(ChevronDown))
+    trigger.setAttribute('aria-label', t('theme') + ' · ' + t(id))
+    for (const option of options) option.setAttribute('aria-pressed', String(option.dataset.palette === id))
   }
+  onLanguageChange(() => {
+    for (const option of options) option.lastChild!.textContent = t(option.dataset.palette as Palette)
+    if (active) {
+      const id = active
+      active = undefined
+      apply(id)
+    }
+  })
   async function read() {
     try {
       apply((await chrome.storage.local.get('popupTheme')).popupTheme)
     } catch {
-      apply(graphite.id)
+      apply(defaultPalette)
       onError()
     }
   }

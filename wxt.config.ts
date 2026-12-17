@@ -1,13 +1,14 @@
 import { defineConfig } from 'wxt'
 import { siteMatches } from './src/shared/model'
-import { ARCHIVE_ORIGIN } from './src/shared/endpoint'
 
 export default defineConfig({
   srcDir: 'src',
   manifest: {
-    name: 'AskEm 2',
-    description: '用原生网页广播提问，将关联对话保存在自己的云端。',
+    name: "ask'em",
+    default_locale: 'en',
+    description: '__MSG_description__',
     permissions: ['storage', 'alarms'],
-    host_permissions: [ARCHIVE_ORIGIN + '/*', ...siteMatches],
+    host_permissions: [...siteMatches],
+    optional_host_permissions: ['https://*/*'],
   },
 })

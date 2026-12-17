@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import { createElement, type IconNode } from 'lucide'
 import openai from '@lobehub/icons-static-svg/icons/openai.svg?raw'
 import claude from '@lobehub/icons-static-svg/icons/claude-color.svg?raw'
@@ -58,7 +59,7 @@ export function providerGroup(
       'toggle',
     )
     b.dataset.provider = p
-    b.title = (on ? '取消同发 ' : '同发给 ') + labels[p]
+    b.title = t(on ? 'exclude' : 'alsoSend', labels[p])
     if (!on && context) b.title += ' · ' + context(p)
     b.setAttribute('aria-pressed', String(on))
     const badge = el('span', 'badge')

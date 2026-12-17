@@ -1,5 +1,5 @@
 import { db, libraryStores, prune, retention, type Attempt } from '../archive/store'
-import { groupTitle, nativeTitle, originOf } from '../shared/conversations'
+import { nativeTitle, originOf } from '../shared/conversations'
 import { identify, providers, sameThread, siteMatches, type Provider } from '../shared/model'
 import type { RecentState } from '../shared/protocol'
 import { focus, openThread } from './delivery'
@@ -92,7 +92,7 @@ export async function recent(): Promise<RecentState> {
           const a = attemptsBySite.get(provider)
           return { provider, status: a ? (a.result?.outcome ?? ('sending' as const)) : undefined }
         })
-      return { id: g.id, title: groupTitle(g), at: g.activeAt!, sites }
+      return { id: g.id, title: g.title ?? '', primary: originOf(g), at: g.activeAt!, sites }
     }),
   }
 }

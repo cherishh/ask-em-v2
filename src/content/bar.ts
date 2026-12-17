@@ -1,3 +1,4 @@
+import { issueText, locale, t } from '../i18n'
 import { ArrowUpRight, BookmarkCheck, CheckCheck, Cloud, Ellipsis, X } from 'lucide'
 import { labels, providers, type Appearance, type Group, type Provider, type Result } from '../shared/model'
 import { groupTitle } from '../shared/conversations'
@@ -6,7 +7,8 @@ import type { Point, Position, Slot } from '../shared/placement'
 import { button, el, icon, logo, providerGroup } from '../ui/controls'
 import theme from '../ui/theme.css?inline'
 import styles from './bar.css?inline'
-import { glass } from './glass'
+import type { Palette } from '../shared/palette'
+import { glassEffect } from '../ui/glass'
 import { placeBar } from './placement'
 
 interface BarState {
@@ -19,21 +21,25 @@ interface BarState {
   blocked: ReadonlySet<Provider>
   notice: string
   archive: string
-  archiveIssue?: 'unpaired' | 'failure'
+  archiveIssue?: 'failure'
   position: Position
+  palette: Palette
   appearance: Appearance
 }
 
+function list(sites: Provider[]) {
+  return new Intl.ListFormat(locale, { style: 'short', type: 'unit' }).format(sites.map((p) => labels[p]))
+}
 function deliveryState(s: BarState) {
   const results = Object.values(s.results)
-  if (s.notice || results.some((r) => r?.outcome === 'unsent')) return { state: 'error', tip: '请检查投递' }
-  if (results.some((r) => r?.outcome === 'uncertain')) return { state: 'waiting', tip: '请确认投递结果' }
-  for (const p of s.blocked) return { state: 'waiting', tip: labels[p] + ' 有弹窗，请处理' }
-  if (s.hint) return { state: 'waiting', tip: '查看 ' + labels[s.hint] + ' 进度' }
-  if (s.pending.length) return { state: 'sending', tip: '发送中' }
-  if (s.archiveIssue === 'failure') return { state: 'error', tip: '归档失败，等待重试' }
-  if (s.archiveIssue === 'unpaired') return { state: 'waiting', tip: '云端归档尚未配对' }
-  return { state: 'idle', tip: '投递和归档' }
+  if (s.notice || results.some((r) => r?.outcome === 'unsent'))
+    return { state: 'error', tip: t('checkDelivery') }
+  if (results.some((r) => r?.outcome === 'uncertain')) return { state: 'waiting', tip: t('verifyDelivery') }
+  for (const p of s.blocked) return { state: 'waiting', tip: t('modalSite', labels[p]) }
+  if (s.hint) return { state: 'waiting', tip: t('progress', labels[s.hint]) }
+  if (s.pending.length) return { state: 'sending', tip: t('sending') }
+  if (s.archiveIssue === 'failure') return { state: 'error', tip: t('archiveError') }
+  return { state: 'idle', tip: t('details') }
 }
 
 export function createBar(
@@ -55,13 +61,12 @@ export function createBar(
   strip.setAttribute('role', 'group')
   panel.id = 'askem-details'
   panel.hidden = true
-  panel.setAttribute('aria-label', '投递和归档')
   root.append(el('style', '', theme + '\n' + styles), strip, panel)
   document.documentElement.append(host)
   const others = providers.filter((p) => p !== provider)
   const appearance = followTheme(host)
   const more = button(
-    '投递和归档',
+    t('details'),
     () => {
       setOpen(panel.hidden)
       if (!panel.hidden) actions.refresh()
@@ -109,7 +114,7 @@ export function createBar(
   }
   const listeners = new AbortController()
   const { signal } = listeners
-  glass(strip, signal)
+  const setGlass = glassEffect(strip, panel)
   document.addEventListener(
     'keydown',
     (e) => {
@@ -130,42 +135,48 @@ export function createBar(
   )
   strip.addEventListener('mousedown', (e) => e.preventDefault())
   function render(s: BarState) {
+    host.lang = locale
+    panel.setAttribute('aria-label', t('details'))
+    more.setAttribute('aria-label', t('details'))
     appearance.set(s.appearance)
+    if (host.dataset.palette !== s.palette) {
+      host.dataset.palette = s.palette
+      setGlass(s.palette === 'glass')
+    }
     const focused = root.activeElement
     const focus = focused?.getAttribute('aria-label')
     const active = s.targets.length > 0
-    strip.setAttribute(
-      'aria-label',
-      active ? '同时发给 ' + s.targets.map((p) => labels[p]).join('、') : '仅当前页',
-    )
-    const options = providerGroup(others, s.targets, actions.change, '本条同时发给', (p) =>
-      s.group?.members[p] ? '原对话' : '新对话',
+    strip.setAttribute('aria-label', active ? t('recipients', list(s.targets)) : t('onlyHere'))
+    const options = providerGroup(others, s.targets, actions.change, t('targets'), (p) =>
+      s.group?.members[p] ? t('existing') : t('newChat'),
     )
     const last = s.group?.last.filter((p) => s.available.includes(p))
     const shortcut = active
-      ? { name: '仅当前页', shape: X, targets: [] }
+      ? { name: t('onlyHere'), shape: X, targets: [] }
       : last?.length
-        ? { name: '上次组合', shape: BookmarkCheck, targets: last }
-        : { name: '全选', shape: CheckCheck, targets: s.available }
+        ? { name: t('previous'), shape: BookmarkCheck, targets: last }
+        : { name: t('all'), shape: CheckCheck, targets: s.available }
     const quick = button(shortcut.name, (event) => actions.change(shortcut.targets, event), 'quick')
     quick.append(icon(shortcut.shape))
     quick.disabled = !shortcut.targets.length && !active
-    if (quick.disabled) quick.title = '没有可同发的关联对话'
-    else if (active) quick.title = '取消同发，仅发当前页'
-    else if (last?.length) quick.title = '上次 · ' + last.map((p) => labels[p]).join('、')
+    if (quick.disabled) quick.title = t('noTargets')
+    else if (active) quick.title = t('clearSelection')
+    else if (last?.length) quick.title = t('lastSites', list(last))
     updateStatus(s)
     for (const b of options.querySelectorAll('button')) {
       const p = b.dataset.provider as Provider
       b.disabled = !s.available.includes(p)
-      if (b.disabled)
-        b.title = labels[p] + (s.pending.includes(p) ? ' · 正在建立关联' : ' · 未关联，无法同发')
+      if (b.disabled) b.title = labels[p] + ' · ' + t(s.pending.includes(p) ? 'linking' : 'notLinked')
       const outcome = s.results[p]?.outcome
       if (s.blocked.has(p)) {
         b.dataset.issue = 'waiting'
-        b.title = labels[p] + ' · 等待关闭弹窗'
+        b.title = labels[p] + ' · ' + t('modal')
       } else if (outcome === 'unsent' || outcome === 'uncertain' || s.hint === p) {
         b.dataset.issue = outcome === 'unsent' ? 'error' : 'waiting'
-        b.title = labels[p] + ' · ' + (outcome === 'unsent' ? '未发送' : s.hint === p ? '等待确认' : '待确认')
+        b.title =
+          labels[p] +
+          ' · ' +
+          (outcome === 'unsent' ? t('unsent') : s.hint === p ? t('waiting') : t('uncertain'))
       }
     }
     controls.replaceChildren(options, el('span', 'separator'), quick)
@@ -181,22 +192,22 @@ export function createBar(
       heading.title = heading.textContent!
       panel.append(heading)
     }
-    if (s.notice) panel.append(el('div', 'warn', s.notice))
+    if (s.notice) panel.append(el('div', 'warn', issueText(s.notice)))
     for (const p of others) {
       const result = s.results[p]
       const pending = s.pending.includes(p)
       if (!s.group?.members[p] && !pending && !result) continue
       const line = s.blocked.has(p)
-        ? '等待关闭弹窗'
+        ? t('modal')
         : s.hint === p
-          ? '等待页面确认'
+          ? t('checking')
           : pending
-            ? '发送中'
+            ? t('sending')
             : result
-              ? { confirmed: '原页已出现', uncertain: '待确认', unsent: '未发送' }[result.outcome]
-              : '已关联'
+              ? { confirmed: t('confirmed'), uncertain: t('uncertain'), unsent: t('unsent') }[result.outcome]
+              : t('synced')
       const row = button(
-        '切换到 ' + labels[p],
+        t('switchTo', labels[p]),
         () => {
           setOpen(false)
           actions.switchTo(p)
@@ -206,12 +217,12 @@ export function createBar(
       row.setAttribute('aria-description', line)
       row.append(logo(p), el('span', 'status ' + (result?.outcome ?? ''), line), icon(ArrowUpRight))
       panel.append(row)
-      if (s.blocked.has(p)) panel.append(el('div', 'warn', '切到目标页处理弹窗。关闭后将继续投递。'))
-      if (result?.reason) panel.append(el('div', 'warn', result.reason))
+      if (s.blocked.has(p)) panel.append(el('div', 'warn', t('modalHint')))
+      if (result?.reason) panel.append(el('div', 'warn', issueText(result.reason)))
     }
     if (!s.group && !panel.childElementCount) {
       const recipients = el('div', 'recipients')
-      recipients.append(el('span', '', active ? '本条发送至' : '仅当前页'))
+      recipients.append(el('span', '', active ? t('sendTo') : t('onlyHere')))
       for (const p of [provider, ...s.targets]) {
         const recipient = el('span')
         recipient.title = labels[p]
@@ -220,12 +231,12 @@ export function createBar(
       }
       panel.append(recipients)
     }
-    if (s.hint) panel.append(el('div', 'warn', '仍在核对，请勿重复发送。'))
+    if (s.hint) panel.append(el('div', 'warn', t('waitHint')))
     if (!s.available.length && !s.pending.length && !s.notice)
-      panel.append(el('div', 'muted', '没有可同发的关联对话。请在新对话中选择站点。'))
+      panel.append(el('div', 'muted', t('noTargetsHint')))
     const cloud = el('div', 'archive')
     cloud.append(icon(Cloud), s.archive)
-    panel.append(cloud)
+    if (s.archive) panel.append(cloud)
     placement.update(s.position)
     if (focused?.classList.contains('quick')) quick.focus({ preventScroll: true })
     else if (focus && !root.activeElement)
@@ -237,6 +248,7 @@ export function createBar(
     render,
     remove() {
       clearTimeout(successTimer)
+      setGlass(false)
       listeners.abort()
       placement.remove()
       appearance.remove()

@@ -1,8 +1,9 @@
+import { sendLabel, uploadFailure } from './labels'
 import { composer, elements, pasteFiles, turn, unique, visible, type Site } from './dom'
 
 const editor = '.chat-input-editor .tiptap[contenteditable=true]'
 const container = '[class~="group/chat-input"]'
-const sendSelector = 'button[class*="accent-send-button"],button[aria-label="Send"],button[aria-label="发送"]'
+const sendSelector = `button[class*="accent-send-button"],button${sendLabel}`
 
 function covered(node: HTMLElement) {
   const r = node.getBoundingClientRect()
@@ -48,8 +49,7 @@ export const manus: Site = {
     })
     c.uploading ||= items.some(
       (item) =>
-        !!item.querySelector('.animate-spin,.lucide-loader-circle') ||
-        /上传失败|upload failed|failed to upload/i.test(item.innerText),
+        !!item.querySelector('.animate-spin,.lucide-loader-circle') || uploadFailure.test(item.innerText),
     )
     return c
   },

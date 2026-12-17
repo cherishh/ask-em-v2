@@ -1,6 +1,6 @@
 import { chromium } from 'playwright'
 import { resolve } from 'node:path'
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
+import { cpSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { setTimeout as wait } from 'node:timers/promises'
 import assert from 'node:assert/strict'
 
@@ -101,7 +101,14 @@ const server = createServer({ key: readFileSync('tmp/e2e-files/local.key'), cert
 server.listen(0, '127.0.0.1')
 await once(server, 'listening')
 const port = server.address().port
-const path = resolve('.output/chrome-mv3')
+// Headless Chromium cannot accept the browser's native host permission prompt.
+const path = resolve('tmp/e2e-files/extension')
+cpSync('.output/chrome-mv3', path, { recursive: true })
+const manifest = JSON.parse(readFileSync(path + '/manifest.json', 'utf8'))
+assert.deepEqual(manifest.optional_host_permissions, ['https://*/*'])
+assert.ok(manifest.host_permissions.every((p) => !p.includes('workers.dev')))
+manifest.host_permissions.push('https://fixture.workers.dev/*', 'https://second.workers.dev/*')
+writeFileSync(path + '/manifest.json', JSON.stringify(manifest))
 const ctx = await chromium.launchPersistentContext('', {
   headless: true,
   channel: 'chromium',
@@ -277,33 +284,104 @@ async function send(p, text, files = false) {
   await ed.fill(text)
   await ed.press('Enter')
 }
-async function popupThemes(popup) {
+async function languages(popup) {
+  const site = await ctx.newPage()
+  await site.goto('https://gemini.google.com/app')
+  const picker = popup.locator('#language')
+  await popup.locator('#language:enabled').waitFor()
+  assert.equal(await picker.inputValue(), 'auto')
+  const browserLang = await popup.evaluate(() => chrome.i18n.getUILanguage())
+  const initial = await popup.locator('html').getAttribute('lang')
+  const labels = {
+    en: 'Delivery and archive',
+    'zh-TW': '傳送與封存',
+    ko: '전송 및 보관',
+    ja: '送信と保存',
+    es: 'Envío y archivo',
+    'zh-CN': '投递和归档',
+  }
+  for (const [locale, label] of Object.entries(labels)) {
+    await picker.selectOption(locale)
+    await site.locator(`#askem-2[lang="${locale}"] .more[aria-label="${label}"]`).waitFor({ timeout: 5000 })
+    assert.equal(await popup.locator('html').getAttribute('lang'), locale)
+    assert.ok(
+      await popup
+        .locator('.row')
+        .evaluateAll((rows) => rows.every((r) => r.scrollWidth <= r.clientWidth + 1)),
+      locale,
+    )
+  }
+  await picker.selectOption('auto')
+  await site.locator(`#askem-2[lang="${initial}"] .more`).waitFor({ timeout: 5000 })
+  await picker.selectOption('zh-CN')
+  await site.locator('#askem-2[lang="zh-CN"] .more').waitFor({ timeout: 5000 })
+  console.log('PASS automatic language, all six UI languages, live updates and popup layout', browserLang)
+  await site.close()
+  await popup.reload()
+  await popup.locator('#language:enabled').waitFor()
+  assert.equal(await picker.inputValue(), 'zh-CN')
+}
+
+async function popupThemes(popup, page) {
   const trigger = popup.locator('#theme-button')
-  const picker = popup.getByRole('group', { name: '弹窗主题' })
+  const picker = popup.getByRole('group', { name: '界面主题' })
   const choose = async (name) => {
     await trigger.click()
     assert.equal(await picker.getByRole('button').count(), 8)
     await picker.getByRole('button', { name, exact: true }).click()
     assert.equal(await trigger.innerText(), name)
     assert.equal(await picker.isVisible(), false)
+    const palette = await popup.locator('html').getAttribute('data-palette')
+    const host = page.locator('#askem-2')
+    await check(
+      async () => (await host.getAttribute('data-palette')) === palette,
+      'indicator palette mismatch',
+    )
+    assert.equal(await host.locator('.lens, .light, #askem-bevel').count(), palette === 'glass' ? 3 : 0)
+    assert.equal((await host.locator('.bar').boundingBox()).width, 207)
   }
-  assert.equal(await trigger.innerText(), '石墨灰')
+  assert.equal(await trigger.innerText(), '液态玻璃')
   const settings = () => popup.evaluate(async () => (await chrome.storage.local.get('settings')).settings)
   const before = await settings()
-  for (const name of ['经典', '夜航', '星期日刊', '调频电台', '七嘴八舌', '发球局', '万花筒']) {
+  await popup.evaluate(() => chrome.storage.local.set({ popupTheme: 'graphite' }))
+  await popup.reload()
+  await popup.getByRole('button', { name: '界面主题 · 液态玻璃' }).waitFor({ timeout: 4000 })
+  for (const name of ['液态玻璃', '夜航', '星期日刊', '调频电台', '七嘴八舌', '发球局', '万花筒']) {
     await choose(name)
-    assert.equal(await popup.locator('.brand .mark').count(), name === '经典' ? 0 : 1)
+    assert.equal(await popup.locator('.brand .mark').count(), 1)
     assert.equal(
       await popup.locator('#recent-list').evaluate((el) => el.scrollWidth === el.clientWidth),
       true,
     )
   }
   await popup.reload()
-  await popup.getByRole('button', { name: '弹窗主题 · 万花筒' }).waitFor({ timeout: 4000 })
+  await popup.getByRole('button', { name: '界面主题 · 万花筒' }).waitFor({ timeout: 4000 })
   assert.deepEqual(await settings(), before)
-  await choose('石墨灰')
-  assert.equal(await popup.locator('header svg').count(), 0)
-  console.log('PASS eight popup themes, persistence and independent appearance settings')
+  await choose('液态玻璃')
+  const strip = popup.locator('#choices')
+  await check(
+    () => strip.evaluate((el) => getComputedStyle(el).backdropFilter.includes('#askem-bevel')),
+    'popup bevel missing',
+  )
+  const lens = strip.locator('.lens')
+  const target = strip.getByRole('button', { name: 'Gemini' })
+  await target.hover()
+  await check(async () => {
+    const a = await lens.boundingBox()
+    const b = await target.boundingBox()
+    return Math.abs(a.x - b.x) < 0.1 && Math.abs(a.y - b.y) < 0.1
+  }, 'popup lens misaligned')
+  const pressed = await target.getAttribute('aria-pressed')
+  await target.click()
+  assert.notEqual(await target.getAttribute('aria-pressed'), pressed)
+  await target.click()
+  assert.equal(await target.getAttribute('aria-pressed'), pressed)
+  assert.equal(await lens.count(), 1)
+  await choose('经典')
+  assert.equal(await popup.locator('header svg, #askem-bevel, #choices .lens, #choices .light').count(), 0)
+  assert.equal(await strip.evaluate((el) => getComputedStyle(el).backdropFilter), 'none')
+  await choose('液态玻璃')
+  console.log('PASS eight synchronized themes, shared glass lens, cleanup and persistence')
 }
 async function recentConversations(popup) {
   simulateColdGemini = false
@@ -331,6 +409,7 @@ async function recentConversations(popup) {
   await tab.bringToFront()
   await action(tab, '投递和归档').click()
   await check(async () => (await title.textContent()) === '关于一首歌', 'wrong title on recipient')
+  assert.equal(await tab.locator('#askem-2 .panel .status').first().textContent(), '已同步')
   await tab.keyboard.press('Escape')
   await tab.evaluate((next) => {
     // Navigate inside the same document while waiting for an unsynced local follow-up.
@@ -662,6 +741,7 @@ async function coldGemini(worker) {
   simulateColdGemini = true
   const claude = await ctx.newPage()
   await claude.goto('https://claude.ai/new')
+  await claude.locator('button[type=submit]').evaluate((button) => (button.ariaLabel = 'Enviar mensaje'))
   await button(claude, 'chatgpt').click()
   await button(claude, 'gemini').click()
   const previous = new Set(ctx.pages())
@@ -684,7 +764,10 @@ async function coldGemini(worker) {
   await target.locator('#askem-2 .bar').waitFor({ timeout: 4000 })
   await wait(1200)
   assert.equal(await target.evaluate(() => window.premature), 0, 'wrote to temporary Gemini editor')
-  await target.evaluate(() => window.hydrate())
+  await target.evaluate(() => {
+    window.hydrate()
+    document.querySelector('button[type=submit]').ariaLabel = 'メッセージを送信'
+  })
   await wait(650)
   assert.equal((await sent(target)).length, 0, 'sent before model selection initialized')
   await target.evaluate(() => window.loadMode())
@@ -737,16 +820,81 @@ async function coldGemini(worker) {
     'PASS cold Gemini, no tab switch, Claude to both targets, two attachments and three archived answers',
   )
 }
+async function archiveIsolation(popup) {
+  const connection = async () =>
+    popup.evaluate(async () => (await chrome.runtime.sendMessage({ type: 'archiveSettings' })).value)
+  const before = await connection()
+  assert.ok(before.paired && before.destination && !before.token)
+  const config = await ctx.newPage()
+  await config.goto(new URL('/archive.html', popup.url()).href)
+  const source = await ctx.newPage()
+  await source.goto('https://claude.ai/new')
+  await button(source, 'chatgpt').click()
+  blocked = true
+  await send(source, 'queued for first server')
+  await check(async () => (await connection()).pending > 0, 'no pending first-server writes')
+  await config.reload()
+  await config.locator('#connected').waitFor()
+  config.once('dialog', (dialog) => dialog.accept())
+  await config.locator('#disconnect').click()
+  await config.locator('#connect').waitFor({ timeout: 4000 })
+  assert.equal((await connection()).pending, 0)
+  const off = await ctx.newPage()
+  await off.goto('https://claude.ai/new')
+  await button(off, 'chatgpt').click()
+  await send(off, 'private while off', true)
+  await off.locator('#askem-2 .bar[data-state=success]').waitFor({ timeout: 9000 })
+  assert.equal(await off.locator('#askem-2 .archive').count(), 0)
+  assert.equal((await connection()).pending, 0)
+  blocked = false
+  archive.clear()
+  await config.locator('#endpoint').fill('https://second.workers.dev')
+  await config.locator('#token').fill(credential)
+  await config.locator('#submit').click()
+  await config.locator('#connected').waitFor({ timeout: 4500 })
+  const after = await connection()
+  assert.ok(after.destination !== before.destination && after.paired)
+  await wait(1400)
+  assert.equal(archive.size, 0, 'replayed earlier content to the new server')
+  await send(off, 'after explicit opt-in')
+  await check(
+    () => [...archive.keys()].some((k) => k.includes('/messages/')),
+    'missing follow-up on second server',
+  )
+  const records = [...archive.values()].map((v) => v.toString()).join(' ')
+  assert.ok(records.includes('after explicit opt-in'))
+  assert.ok(!records.includes('private while off') && !records.includes('queued for first server'))
+  assert.ok(![...archive.keys()].some((k) => k.startsWith('assets/')))
+  console.log('PASS disconnect with pending writes, attachment delivery while off, no cross-server replay')
+}
 try {
   const worker = ctx.serviceWorkers()[0] || (await ctx.waitForEvent('serviceworker'))
   worker.on('console', (m) => console.log('worker', m.text().slice(0, 200)))
   const popup = await ctx.newPage()
   await popup.goto('chrome-extension://' + new URL(worker.url()).host + '/popup.html')
-  await popup.locator('#config').setInputFiles({
-    name: 'test.json',
+  await languages(popup)
+  assert.equal(await popup.locator('#state').innerText(), '未开启')
+  const [config] = await Promise.all([ctx.waitForEvent('page'), popup.locator('#state').click()])
+  await config.locator('#config').setInputFiles({
+    name: 'writer.private.json',
     mimeType: 'application/json',
-    buffer: Buffer.from(JSON.stringify({ ARCHIVE_KEY: credential })),
+    buffer: Buffer.from(JSON.stringify({ origin: 'https://fixture.workers.dev', token: credential })),
   })
+  await config.waitForFunction(
+    () => document.querySelector('#endpoint').value === 'https://fixture.workers.dev',
+    null,
+    { timeout: 4000 },
+  )
+  await config.locator('#submit').click()
+  await config
+    .locator('#connected')
+    .waitFor({ timeout: 6500 })
+    .catch(async (err) => {
+      console.log('setup error', await config.locator('#error').innerText())
+      throw err
+    })
+  await config.close()
+  await popup.reload()
   await popup.getByText('已配对').waitFor({ timeout: 9000 })
   const choices = popup.locator('#choices')
   assert.equal(await choices.textContent(), '')
@@ -976,15 +1124,15 @@ try {
     assert.equal(halo.includes('22px 16px'), color === dark)
   }
   const expectPopup = async (color) => {
-    const surface = color === light ? 'rgb(246, 246, 246)' : 'rgb(41, 41, 42)'
+    const surface = color === light ? 'rgb(239, 245, 251)' : 'rgb(28, 36, 48)'
     await check(async () => (await theme(popup, 'body')) === surface, 'unexpected popup theme', 4000)
     assert.equal(await popup.locator('.brand').evaluate((e) => getComputedStyle(e).display), 'flex')
     assert.equal(await theme(popup, 'main section:first-child h2'), 'rgba(0, 0, 0, 0)')
-    const track = color === light ? 'rgb(99, 99, 104)' : 'rgb(167, 168, 171)'
+    const track = color === light ? 'rgb(8, 123, 245)' : 'rgb(22, 134, 255)'
     await check(async () => (await theme(popup, '#toggle .track')) === track, 'unexpected switch theme')
     assert.equal(
       await popup.locator('#toggle .track').evaluate((e) => getComputedStyle(e, '::after').backgroundColor),
-      surface,
+      'rgb(255, 255, 255)',
     )
   }
   await m.emulateMedia({ colorScheme: 'dark' })
@@ -995,7 +1143,7 @@ try {
   await expectBar(dark)
   await popup.emulateMedia({ colorScheme: 'dark' })
   await expectPopup(dark)
-  await popupThemes(popup)
+  await popupThemes(popup, m)
   await expectBar(dark)
   await popup.getByRole('radio', { name: '浅色' }).check()
   await expectPopup(light)
@@ -1007,7 +1155,13 @@ try {
   await popup.getByRole('radio', { name: '深色' }).check()
   await expectBar(dark)
   await m.locator('.more').click()
-  assert.equal(await theme(m, '.panel'), dark)
+  assert.equal(await m.locator('.panel').evaluate((e) => getComputedStyle(e).colorScheme), 'dark')
+  assert.equal(await theme(m, '.panel'), await theme(m, '.bar'))
+  await check(
+    () =>
+      m.locator('.panel').evaluate((e) => getComputedStyle(e).backdropFilter.includes('#askem-panel-bevel')),
+    'menu bevel missing',
+  )
   await m.keyboard.press('Escape')
   await popup.getByRole('radio', { name: '自动' }).check()
   await expectBar(light)
@@ -1046,6 +1200,7 @@ try {
   await removedInFlight(popup)
   assert.deepEqual(routingReads, [])
   await renamedClaudeImage(popup)
+  await archiveIsolation(popup)
   assert.deepEqual(errors, [])
   console.log('PASS MV3 simulated sites', queue)
 } catch (err) {

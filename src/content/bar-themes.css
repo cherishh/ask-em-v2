@@ -1,0 +1,357 @@
+/* Art direction for the bar and its status popover only. */
+:host {
+  --float: 0 4px 10px #15132512, 0 1px 2px #15132512;
+  --paper: var(--surface);
+  --key: var(--selected);
+  --key-shadow: 0 1px 2px #25183516;
+  --radius: 100px;
+  --cap: 50%;
+  --outline: var(--line);
+  --ink-divider: var(--line);
+  --accent-key: var(--accent);
+  --menu-radius: 15px;
+}
+:host([data-appearance='dark']) {
+  --float: 0 5px 12px #0003, 0 1px 3px #0003;
+}
+:host(:not([data-palette='glass'])) {
+  & .bar {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 4px;
+    user-select: none;
+    background: var(--paper);
+    border-radius: var(--radius);
+    backdrop-filter: none;
+    box-shadow: var(--frame, inset 0 0 0 1px var(--outline), var(--float));
+    --edge: var(--ink-divider);
+  }
+  & .bar button {
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    z-index: 1;
+    border-radius: var(--cap);
+    background: transparent;
+    box-shadow:
+      inset 0 0 0 16px var(--tint, transparent),
+      var(--rest, 0 0 transparent);
+    transition:
+      box-shadow 100ms ease-out,
+      color 100ms ease-out;
+  }
+  & .bar .toggle[aria-pressed='true'],
+  & .bar .more[aria-expanded='true'] {
+    background: var(--key);
+    --rest: var(--key-shadow);
+  }
+  & .bar button:enabled:hover {
+    --tint: color-mix(in srgb, var(--ink) 9%, transparent);
+    color: var(--ink);
+  }
+  & .bar button:enabled:active {
+    --tint: color-mix(in srgb, var(--ink) 17%, transparent);
+    transition: none;
+  }
+  & .bar button:focus-visible {
+    outline: 2px solid var(--accent-key);
+    outline-offset: -2px;
+  }
+  & .panel {
+    border-radius: var(--menu-radius);
+    box-shadow: var(--float);
+  }
+  & .bar[data-state='sending'] .rim:before {
+    background: conic-gradient(transparent 25%, var(--sending) 75%, transparent);
+  }
+  & .bar:not([data-state='idle']) .rim {
+    outline: 1px solid color-mix(in srgb, var(--surface) 66%, transparent);
+    outline-offset: -2.5px;
+  }
+  & .toggle[data-issue='error'] .badge::after {
+    background: #d52537;
+    color: white;
+  }
+}
+:host([data-compact]:not([data-palette='glass'])) .bar button {
+  width: 24px;
+  height: 26px;
+}
+:host([data-palette='classic']) {
+  --paper: linear-gradient(172deg, light-dark(#fffdf7, #353129), var(--surface) 87%);
+  --outline: light-dark(#ded7c8, #544c40);
+  --ink-divider: light-dark(#d6ccbb, #6f6150);
+  --key-shadow: 0 1px 2px #3820041b, inset 0 0 0 1px light-dark(#eae3d7, #625343);
+  & .bar .more {
+    color: var(--accent);
+  }
+}
+:host([data-palette='glass']) {
+  & .panel {
+    --ink: light-dark(#1c1c1e, #f5f5f7);
+    --muted: light-dark(#505054, #d1d1d6);
+    --line: light-dark(#16161820, #ffffff2b);
+    --hover: light-dark(#0000000d, #ffffff16);
+    --glass-blur: 16px;
+    color: var(--ink);
+    border-color: transparent;
+    border-radius: 17px;
+  }
+}
+:host([data-palette='flight']) {
+  --paper:
+    radial-gradient(ellipse at 72% 0, #8880ff52, transparent 60%),
+    linear-gradient(
+      130deg,
+      light-dark(#252f86, #171e57),
+      light-dark(#4345bf, #2e3181) 52%,
+      light-dark(#27338a, #161848)
+    );
+  --frame: inset 0 0 0 1px #858fff73, inset 0 1px 2px #ffffff21, var(--float);
+  --key: #e6ebff2b;
+  --key-shadow: inset 0 0 0 1px #c3beff35;
+  --accent-key: #ffed99;
+  & .bar {
+    --ink: #fff9e9;
+    --muted: #d2d9ff;
+    --icon-off: #909dd8;
+    --sending: #8ee5ff;
+    --delivered: #64f6ac;
+    --failed: #ff797d;
+  }
+  & .bar .more {
+    color: #ffe994;
+  }
+  & .bar::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    background:
+      radial-gradient(circle at 17% 19%, #fff 0 0.75px, transparent 1px),
+      radial-gradient(circle at 32% 78%, #ffe297 0 1px, transparent 1.3px),
+      radial-gradient(circle at 58% 14%, #fff9 0 0.9px, transparent 1.1px),
+      radial-gradient(circle at 92% 76%, #fff9 0 0.8px, transparent 1px),
+      radial-gradient(ellipse 130px 32px at 68% 112%, transparent 97%, #c4cfff38 98%, transparent 100%);
+  }
+  & .separator {
+    background: transparent;
+    position: relative;
+  }
+  & .separator:before {
+    content: '';
+    position: absolute;
+    top: 2px;
+    left: -4px;
+    width: 9px;
+    height: 11px;
+    clip-path: polygon(50% 0, 62% 36%, 100% 50%, 62% 64%, 50% 100%, 38% 64%, 0 50%, 38% 36%);
+    background: #ffe586;
+  }
+  & .bar button:is(:hover, :focus-visible)::after {
+    color: #fff8d9;
+    background: #242963;
+  }
+  & .panel {
+    background: linear-gradient(135deg, #726bff18, transparent), var(--surface);
+  }
+}
+:host([data-palette='sunday']) {
+  --radius: 7px;
+  --cap: 4px;
+  --menu-radius: 7px;
+  --paper: repeating-linear-gradient(0deg, transparent 0 2px, #b87d2c0e 2px 3px), var(--surface);
+  --frame: inset 0 0 0 1px var(--line), 0 2px 0 var(--line), var(--float);
+  --key-shadow: inset 0 0 0 1px var(--line);
+  & .bar .more {
+    color: var(--accent);
+  }
+  & .separator {
+    background: none;
+    border-left: 1px dashed var(--muted);
+    height: 23px;
+  }
+  & .bar:before,
+  & .bar:after {
+    content: '';
+    position: absolute;
+    left: 8px;
+    right: 8px;
+    height: 1px;
+    background: var(--accent);
+    opacity: 0.68;
+  }
+  & .bar:before {
+    top: 2px;
+  }
+  & .bar:after {
+    bottom: 2px;
+  }
+  & .panel {
+    background: var(--paper);
+    font-family: Georgia, 'Songti SC', serif;
+  }
+  & .archive {
+    border-top: 3px double var(--accent);
+  }
+}
+:host([data-palette='radio']) {
+  --radius: 9px;
+  --cap: 5px;
+  --menu-radius: 8px;
+  --paper: linear-gradient(180deg, #ffffff30, transparent 35%, #00000015), var(--surface);
+  --frame:
+    inset 0 1px 0 #ffffff80, inset 0 -1px 1px #0002, 0 0 0 1px light-dark(#aeafa6, #525250),
+    0 2px 0 1px light-dark(#97958d, #141414), var(--float);
+  --key: linear-gradient(180deg, #ffffff20, transparent 82%), var(--selected);
+  --key-shadow: inset 0 1px 0 #fff6, 0 1px 0 #0005, 0 0 0 1px #17191a22, 0 1px 3px #0002;
+  & .bar button {
+    background: #00000008;
+    --rest: inset 0 1px 2px #0002;
+  }
+  & .bar .more,
+  & .bar .more[aria-expanded='true'] {
+    background: linear-gradient(#343434, #181919);
+    color: #ff803f;
+    --rest: inset 0 1px 1px #ffffff38, 0 1.5px 1px #0006;
+  }
+  & .bar button:enabled:active {
+    box-shadow: inset 0 1.5px 3px #0005;
+  }
+  & .separator {
+    height: 22px;
+    background: repeating-linear-gradient(var(--muted) 0 1px, transparent 1px 3px);
+    box-shadow: 2px 0 0 -1px #0003;
+  }
+  & .panel {
+    background: #1d1e1f;
+    --ink: #efefe7;
+    --muted: #bdbeb7;
+    --line: #464646;
+    --active: #b1dc82;
+    --danger: #ff7b61;
+    --hover: #333;
+  }
+  & .archive {
+    color: #ff9450;
+    border-top-style: dashed;
+  }
+}
+:host([data-palette='chat']) {
+  --radius: 19px 19px 19px 6px;
+  --paper: linear-gradient(115deg, #ff8ec428, transparent 55%, #ffbb5533), var(--surface);
+  --frame: inset 0 0 0 1px var(--line), 1px 2px 0 var(--line), var(--float);
+  --key-shadow: inset 0 0 0 1px var(--line), 0 1px 0 var(--line);
+  --menu-radius: 16px 16px 16px 4px;
+  & .toggle:nth-child(odd) {
+    border-radius: 15px 15px 15px 5px;
+  }
+  & .toggle:nth-child(even) {
+    border-radius: 15px 15px 5px 15px;
+    --key: color-mix(in srgb, #b896ff 23%, var(--selected));
+  }
+  & .toggle:nth-child(3) {
+    --key: color-mix(in srgb, #ffb040 22%, var(--selected));
+  }
+  & .bar .more {
+    color: var(--accent);
+  }
+  & .separator {
+    height: 12px;
+  }
+  & .panel {
+    background: var(--selected);
+    box-shadow:
+      1px 2px 0 var(--line),
+      var(--float);
+  }
+}
+:host([data-palette='tennis']) {
+  --radius: 10px;
+  --cap: 6px;
+  --menu-radius: 9px;
+  --paper:
+    linear-gradient(
+      117deg,
+      transparent 65%,
+      #fff2 65% 65.6%,
+      transparent 65.6% 91%,
+      #fff2 91% 91.6%,
+      transparent 91.6%
+    ),
+    linear-gradient(115deg, light-dark(#246c4d, #0f4837), light-dark(#14533c, #06372f));
+  --frame: inset 0 0 0 1px #11513970, inset 0 0 0 2px #faffcd47, var(--float);
+  --key: #ffffff1c;
+  --key-shadow: inset 0 0 0 1px #dbffeb47;
+  --accent-key: #dfff51;
+  & .bar {
+    --ink: #fcfff6;
+    --muted: #cee6d5;
+    --icon-off: #8cbba5;
+    --sending: #8bcdff;
+    --delivered: #bcff75;
+    --failed: #ff8782;
+  }
+  & .separator {
+    height: 5px;
+    position: relative;
+    background: none;
+  }
+  & .bar .more {
+    color: #dcff54;
+  }
+  & .bar button:is(:hover, :focus-visible)::after {
+    color: #f3fadf;
+    background: #104b37;
+  }
+  & .archive {
+    border-top: 1px dashed var(--line);
+  }
+}
+:host([data-palette='prism']) {
+  --radius: 18px;
+  --paper:
+    linear-gradient(120deg, #61d8ff42, transparent 21%, #f090c93b 50%, transparent 75%, #73ddce50),
+    var(--surface);
+  --frame: inset 0 1px 1px #fff7, inset 0 -1px 2px #8764e72e, 0 0 0 1px #a892e044, var(--float);
+  --key: light-dark(#ffffffa8, #ffffff24);
+  --key-shadow: inset 0 1px 1px #fff7, 0 1px 3px #7033a423;
+  & .bar .more {
+    color: var(--accent);
+  }
+  & .panel {
+    background: var(--paper);
+  }
+}
+
+:host(:is([data-palette='flight'], [data-palette='tennis'])) .toggle[aria-pressed='true'] .logo {
+  filter: brightness(1.28) saturate(1.12);
+}
+:host(:is([data-palette='flight'], [data-palette='tennis']))
+  .toggle[aria-pressed='true'][data-provider='deepseek']
+  .logo {
+  filter: brightness(1.85) saturate(0.68);
+}
+:host([data-palette='tennis']) .separator::before {
+  content: '';
+  position: absolute;
+  inset: -1px -3px;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 5% 0, transparent 2.4px, #197653 2.5px 3px, transparent 3.3px),
+    radial-gradient(circle at 95% 100%, transparent 2.4px, #197653 2.5px 3px, transparent 3.3px), #dcff54;
+}
+:host([data-palette='sunday']) .bar:not([data-state='idle'])::before,
+:host([data-palette='sunday']) .bar:not([data-state='idle'])::after {
+  opacity: 0;
+}
+:host([data-palette='radio']) .bar .more:hover {
+  color: #ffae73;
+}
+:host([data-palette='radio']) .panel .warn {
+  --warn: #ffd393;
+  --warn-bg: #4f331d;
+}

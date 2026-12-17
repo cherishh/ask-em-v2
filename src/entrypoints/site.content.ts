@@ -1,3 +1,4 @@
+import { issueText, setLanguage, t } from '../i18n'
 import { signalGeminiDelivery } from '../providers/gemini-idle'
 import { report } from '../content/log'
 import { defineContentScript } from 'wxt/utils/define-content-script'
@@ -20,6 +21,7 @@ import {
   type SendCommand,
   type Status,
 } from '../shared/protocol'
+import { defaultPalette, type Palette } from '../shared/palette'
 import type { Position } from '../shared/placement'
 import { sites } from '../providers'
 import { unsafePage } from '../providers/dom'
@@ -55,8 +57,10 @@ export default defineContentScript({
     let finishing: NonNullable<Status['finishing']> = []
     let hint: Provider | undefined
     const blocked = new Set<Provider>()
+    let palette: Palette = defaultPalette
     let placement: Position = { mode: 'auto' }
-    let archiveIssue: 'unpaired' | 'failure' | undefined
+    let destination: string | undefined
+    let archiveIssue: 'failure' | undefined
     const bar = createBar(provider, {
       pin(point) {
         if (notice === '位置保存失败，请重试') notice = ''
@@ -107,8 +111,11 @@ export default defineContentScript({
     })
     function draw() {
       document.dispatchEvent(
+        new CustomEvent('askem:archive', { detail: !!destination && prefs.enabled && !privatePage }),
+      )
+      document.dispatchEvent(
         new CustomEvent('askem:scope', {
-          detail: group && prefs.enabled && !privatePage ? location.pathname : '',
+          detail: destination && finishing.length && prefs.enabled && !privatePage ? location.pathname : '',
         }),
       )
       const available = availableTargets(provider, identify(location.href)?.thread, group)
@@ -121,6 +128,7 @@ export default defineContentScript({
         archive: upload,
         archiveIssue,
         position: placement,
+        palette,
         results,
         pending,
         hint,
@@ -145,16 +153,16 @@ export default defineContentScript({
       bar.anchor(c?.root)
     }
     function updateArchive(s: ArchiveStatus) {
-      archiveIssue = !s.paired ? 'unpaired' : s.failure ? 'failure' : undefined
+      archiveIssue = s.failure ? 'failure' : undefined
       upload = !s.paired
-        ? '尚未配对 · 待存 ' + s.pending + ' 项'
+        ? ''
         : s.failure
-          ? '云端待重试 · ' + s.failure
+          ? t('retryQueue', issueText(s.failure))
           : s.pending
-            ? '云端待存 ' + s.pending + ' 项'
+            ? t('queue', s.pending)
             : group
-              ? '云端队列已清空'
-              : '首次同发后自动归档'
+              ? t('queueEmpty')
+              : t('archiveHintFirst')
     }
     let refreshing = 0
     async function refresh() {
@@ -169,12 +177,16 @@ export default defineContentScript({
         if (request !== refreshing || page.url !== identify(location.href)?.url || unsafePage()) return
         if (notice === '暂时无法核对本机关联') notice = ''
         prefs = s.settings
+        setLanguage(prefs.language)
+        palette = s.palette ?? defaultPalette
         placement = s.position ?? { mode: 'auto' }
         if (group && !s.group) {
           targets = []
           if (!pending.length) results = {}
         }
         group = s.group
+        if (destination !== s.destination) archive.clear(page.thread)
+        destination = s.destination
         finishing = s.finishing ?? []
         updateArchive(s)
         if (!prefs.enabled) {
@@ -185,8 +197,8 @@ export default defineContentScript({
         if (!selected && page.thread) targets = []
         if (v1Running()) {
           targets = []
-          notice = '请先暂停旧版 AskEm'
-        } else if (notice === '请先暂停旧版 AskEm') notice = ''
+          notice = "请先暂停旧版 ask'em"
+        } else if (notice === "请先暂停旧版 ask'em") notice = ''
         loaded = true
       } catch {
         if (request !== refreshing || page.url !== identify(location.href)?.url) return
@@ -199,6 +211,7 @@ export default defineContentScript({
     }
     const resetFiles = listen(site, {
       allowed,
+      destination: () => destination,
       targets: () => (bar.visible() && route === identify(location.href)?.url ? targets : []),
       group: () => group,
       start(id, list, files) {
@@ -238,8 +251,7 @@ export default defineContentScript({
       },
     })
     function archiveScope() {
-      const member = group?.members[provider]
-      if (member) return member.first
+      if (!destination) return
       finishing = finishing.filter((t) => t.expires > Date.now())
       if (finishing.length) return new Set(finishing.map((t) => t.turn))
     }
@@ -270,7 +282,7 @@ export default defineContentScript({
       }
       position()
       if (!loaded || !prefs.enabled || !page?.thread || priv) return
-      if ((group || finishing.length) && !queued) {
+      if (destination && finishing.length && !queued) {
         queued = true
         setTimeout(() => {
           queued = false
@@ -288,21 +300,19 @@ export default defineContentScript({
           respond({ ready: loaded })
           return
         }
-        if (cmd.type === 'archiveChanged' || cmd.type === 'positionChanged') {
+        if (
+          cmd.type === 'archiveChanged' ||
+          cmd.type === 'positionChanged' ||
+          cmd.type === 'paletteChanged'
+        ) {
           if (cmd.type === 'archiveChanged') updateArchive(cmd.archive)
+          else if (cmd.type === 'paletteChanged') palette = cmd.palette
           else placement = cmd.position
           if (loaded && prefs.enabled && !privatePage) draw()
           respond(true)
           return
         }
         if (cmd.type === 'linked') {
-          if (
-            'turn' in cmd &&
-            typeof cmd.turn === 'string' &&
-            'url' in cmd &&
-            cmd.url === identify(location.href)?.url
-          )
-            archive.known.add(cmd.turn)
           void refresh()
           respond(true)
           return

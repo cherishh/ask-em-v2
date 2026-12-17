@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en" data-palette="glass">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ask'em</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <main hidden>
+      <header><img src="/icon/48.png" width="28" height="28" alt="" />ask'em<span id="badge"></span></header>
+      <section>
+        <h1 data-text="byos"></h1>
+        <p data-text="disclosure"></p>
+        <form id="connect" autocomplete="off">
+          <label
+            ><span data-text="endpoint"></span
+            ><input
+              required
+              id="endpoint"
+              type="url"
+              placeholder="https://example.workers.dev"
+              autocomplete="off"
+              spellcheck="false"
+          /></label>
+          <label
+            ><span data-text="writeToken"></span
+            ><input
+              required
+              id="token"
+              type="password"
+              autocomplete="new-password"
+              maxlength="514"
+              spellcheck="false"
+              placeholder="WRITE_TOKEN"
+          /></label>
+          <div class="actions">
+            <button id="submit" type="submit" data-text="connect"></button>
+            <label class="import" title="writer.private.json"
+              ><span data-text="importWriter"></span
+              ><input id="config" type="file" accept=".json,application/json"
+            /></label>
+          </div>
+        </form>
+        <div id="connected" hidden>
+          <strong id="server"></strong>
+          <p id="queue"></p>
+          <p data-text="disconnectHint"></p>
+          <div class="actions">
+            <button id="retry" data-text="retry"></button
+            ><button id="disconnect" data-text="disconnect"></button>
+          </div>
+        </div>
+        <p role="alert" id="error"></p>
+      </section>
+      <footer>
+        <a
+          href="https://deploy.workers.cloudflare.com/?url=https://github.com/cherishh/ask-em-v2/tree/main/worker"
+          target="_blank"
+          rel="noreferrer"
+          data-text="deployCF"
+        ></a>
+        <a
+          href="https://github.com/cherishh/ask-em-v2/tree/main/worker#readme"
+          target="_blank"
+          rel="noreferrer"
+          data-text="guide"
+        ></a>
+      </footer>
+    </main>
+    <script type="module" src="main.ts"></script>
+  </body>
+</html>

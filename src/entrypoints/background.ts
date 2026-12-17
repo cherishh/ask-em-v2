@@ -2,7 +2,7 @@ import { clearLogs, log, logSize, readLogs } from '../background/log'
 import { reasonCode } from '../shared/log'
 import { defineBackground } from 'wxt/utils/define-background'
 import { db } from '../archive/store'
-import { archiveHealth, flush, pair, progress } from '../archive/cloud'
+import { archiveHealth, flush, pair, progress, destination, disconnect } from '../archive/cloud'
 import { findGroup, finishing, linksChanged, saveTurn } from '../background/library'
 import { changeRecent, openRecent, recent, refreshTitles, remember, watchTitles } from '../background/recent'
 import { finish, submit, switchTo } from '../background/delivery'
@@ -17,6 +17,7 @@ import {
   type Settings,
 } from '../shared/model'
 import type { Refresh, Request } from '../shared/protocol'
+import { paletteFor } from '../shared/palette'
 import { sharedPosition, type Position } from '../shared/placement'
 
 async function settings(): Promise<Settings> {
@@ -45,8 +46,16 @@ async function receive(req: Request, sender: chrome.runtime.MessageSender) {
     }
     if (req.type === 'logs') return readLogs()
     if (req.type === 'clearLogs') return clearLogs()
+    if (req.type === 'archiveSettings') {
+      const dest = await destination()
+      return { ...(await progress()), origin: dest?.origin }
+    }
+    if (req.type === 'disconnect') {
+      await disconnect(req.id, req.discard)
+      return refreshTabs()
+    }
     if (req.type === 'pair') {
-      await pair(req.key)
+      await pair(req.origin, req.token)
       void log({ event: 'pair' })
       return refreshTabs()
     }
@@ -74,9 +83,16 @@ async function receive(req: Request, sender: chrome.runtime.MessageSender) {
         ? await findGroup(req.thread)
         : undefined
     if (group && current) group = (await remember(current)) ?? group
-    const { position } = await chrome.storage.local.get('position')
-    const remaining = prefs.enabled && req.thread && !group ? await finishing(req.thread) : undefined
-    return { settings: prefs, position, group, finishing: remaining, ...(await progress()) }
+    const { position, popupTheme } = await chrome.storage.local.get(['position', 'popupTheme'])
+    const remaining = prefs.enabled && req.thread ? await finishing(req.thread, group?.id) : undefined
+    return {
+      settings: prefs,
+      position,
+      palette: paletteFor(popupTheme),
+      group,
+      finishing: remaining,
+      ...(await progress()),
+    }
   }
   if (!prefs.enabled) throw Error('已暂停')
   switch (req.type) {
@@ -119,6 +135,7 @@ async function receive(req: Request, sender: chrome.runtime.MessageSender) {
 }
 async function maintain() {
   await chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' })
+  await chrome.storage.local.remove('archiveKey')
   const legacy = providers.map((p) => 'position:' + p)
   const saved = await chrome.storage.local.get(['position', ...legacy])
   if (!saved.position) {
@@ -149,6 +166,8 @@ export default defineBackground(() => {
     await refreshTabs({ type: 'archiveChanged', archive: await progress() })
   })
   chrome.storage.local.onChanged.addListener((changes) => {
+    if (changes.popupTheme)
+      void refreshTabs({ type: 'paletteChanged', palette: paletteFor(changes.popupTheme.newValue) })
     if (!changes.position) return
     const position = (changes.position.newValue as Position | undefined) ?? { mode: 'auto' }
     void refreshTabs({ type: 'positionChanged', position })

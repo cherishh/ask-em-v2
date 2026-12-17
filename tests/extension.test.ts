@@ -90,11 +90,10 @@ describe('native submit evidence', () => {
     expect(newTurn([row('b', 'test.pdf\nPDF\ntest')], baseline, 'test', 1)?.key).toBe('b')
   })
   it('never includes the history before the first broadcast', () => {
-    const seen = new Set<string>()
-    const rows = ['past', 'first', 'next'].map((x) => row(x))
-    expect(eligible(rows.slice(2), 'first', seen)).toEqual([])
-    expect(eligible(rows, 'first', seen)).toEqual(rows.slice(1))
-    expect(eligible([row('past'), row('next'), row('new')], 'first', seen)).toEqual([row('next'), row('new')])
+    const rows = ['past', 'first', 'off', 'next'].map((x) => row(x))
+    expect(eligible(rows, new Set())).toEqual([])
+    expect(eligible(rows, new Set(['first', 'next']))).toEqual([rows[1], rows[3]])
+    expect(eligible(rows, new Set(['next']))).toEqual(rows.slice(3))
   })
 })
 

@@ -1,4 +1,5 @@
-import { changeFiles, composer, elements, turn, unique, visible, type Site } from './dom'
+import { sendLabel } from './labels'
+import { changeFiles, composer, elements, turn, unique, attachmentButtons, type Site } from './dom'
 function fileInput(root: HTMLElement) {
   const inputs = Array.from(root.querySelectorAll<HTMLInputElement>('input[type=file]')).filter(
     (x) => !x.disabled && !x.accept && x.multiple && !x.webkitdirectory,
@@ -13,13 +14,10 @@ export const chatgpt: Site = {
     const root = ed?.closest('form')
     if (!ed || !root) return
     const button = unique(
-      'button[data-testid=send-button],button[data-testid=composer-send-button],button[type=submit][aria-label^="Send" i],button[type=submit][aria-label^="发送"]',
+      `button[data-testid=send-button],button[data-testid=composer-send-button],button[type=submit]:is([aria-label^="Send" i],[aria-label^="发送"],${sendLabel})`,
       root,
     )
-    const items = elements(
-      'button[aria-label^="Remove " i],button[aria-label^="移除"],button[aria-label^="删除"]',
-      root,
-    ).filter(visible)
+    const items = attachmentButtons(root)
     return composer(ed, root, button, items)
   },
   canUpload: ({ root }) => !!fileInput(root),

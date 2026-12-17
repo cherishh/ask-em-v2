@@ -1,11 +1,11 @@
+import { locale, t, onLanguageChange } from '../../i18n'
 import { maxLimit } from '../../shared/retention'
 import { X } from 'lucide'
-import { relativeTime } from '../../shared/conversations'
+import { fallbackTitle, relativeTime } from '../../shared/conversations'
 import { labels } from '../../shared/model'
 import { ask, type RecentGroup, type RecentState, type Request } from '../../shared/protocol'
 import { button, el, icon, logo } from '../../ui/controls'
 
-const hints = { unsent: '未发送', uncertain: '待确认', sending: '发送中', confirmed: '' }
 export function setupRecent(failure: (message: string) => void) {
   const section = document.getElementById('recent')!
   const list = document.getElementById('recent-list')!
@@ -17,7 +17,7 @@ export function setupRecent(failure: (message: string) => void) {
   function preview() {
     const ratio = (slider.valueAsNumber - Number(slider.min)) / (maxLimit - Number(slider.min))
     slider.style.setProperty('--progress', ratio * 100 + '%')
-    output.value = slider.value + ' 组'
+    output.value = t('groups', slider.value)
     slider.setAttribute('aria-valuetext', output.value)
   }
   let request = 0
@@ -25,22 +25,23 @@ export function setupRecent(failure: (message: string) => void) {
   let timer = 0
 
   function row(group: RecentGroup) {
+    const name = group.title || fallbackTitle(group.primary, group.at)
     const item = el('li')
     item.dataset.group = group.id
     const heading = el('div', 'row')
-    const title = el('span', 'conversation', group.title)
-    title.title = group.title
+    const title = el('span', 'conversation', name)
+    title.title = name
     const time = el('time', '', relativeTime(group.at))
     const date = new Date(group.at)
     time.dateTime = date.toISOString()
-    time.title = date.toLocaleString()
+    time.title = date.toLocaleString(locale)
     heading.append(title, time)
     const destinations = el('div', 'destinations')
     destinations.setAttribute('role', 'group')
-    destinations.setAttribute('aria-label', group.title)
+    destinations.setAttribute('aria-label', name)
     for (const { provider, status } of group.sites) {
-      const hint = status && hints[status]
-      const description = '打开 ' + labels[provider] + (hint ? ' · ' + hint : '')
+      const hint = status && status !== 'confirmed' ? t(status) : ''
+      const description = t('openSite', labels[provider]) + (hint ? ' · ' + hint : '')
       const site = button(
         description,
         async () => {
@@ -50,7 +51,7 @@ export function setupRecent(failure: (message: string) => void) {
             window.close()
           } catch {
             site.disabled = false
-            failure('暂时无法定位 ' + labels[provider] + ' 的原会话，请检查标签页。')
+            failure(t('openError', labels[provider]))
           }
         },
         'destination',
@@ -61,13 +62,13 @@ export function setupRecent(failure: (message: string) => void) {
       destinations.append(site)
     }
     const remove = button(
-      '从最近对话移除「' + group.title + '」',
+      t('removeRecent', name),
       () => {
         void refresh({ type: 'removeRecent', group: group.id })
       },
       'remove-recent',
     )
-    remove.title = '移除并解除同发关联，保留云端备份'
+    remove.title = t('removeHint')
     remove.append(icon(X))
     destinations.append(remove)
     item.append(heading, destinations)
@@ -90,10 +91,10 @@ export function setupRecent(failure: (message: string) => void) {
         preview()
       }
       toggle.setAttribute('aria-checked', String(enabled))
-      toggle.title = enabled ? '关闭并解除所有本机同发关联，保留云端备份' : '开启后仅保留新的同发对话'
+      toggle.title = enabled ? t('disableRecent') : t('enableRecent')
       toggle.disabled = false
       section.hidden = false
-      const key = JSON.stringify(groups)
+      const key = locale + JSON.stringify(groups)
       if (previous !== key) {
         const focus = list.contains(document.activeElement)
           ? (document.activeElement as HTMLElement)
@@ -112,12 +113,13 @@ export function setupRecent(failure: (message: string) => void) {
       if (groups.some((g) => g.sites.some((s) => s.status === 'sending')))
         timer = window.setTimeout(() => void refresh(), 1200)
     } catch {
-      if (current === request) failure('无法更新最近对话，请重新打开扩展。')
+      if (current === request) failure(t('recentError'))
     }
   }
   slider.oninput = preview
   slider.onchange = () => void refresh({ type: 'setRecentLimit', limit: slider.valueAsNumber })
   toggle.onclick = () =>
     void refresh({ type: 'setRecent', enabled: toggle.getAttribute('aria-checked') !== 'true' })
+  onLanguageChange(() => void refresh())
   void refresh()
 }

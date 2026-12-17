@@ -1,12 +1,12 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
-  "name": "example-archive",
-  "main": "worker/index.ts",
+  "name": "askem-archive",
+  "main": "index.ts",
   "compatibility_date": "2026-12-16",
   "workers_dev": true,
   "preview_urls": false,
-  "secrets": { "required": ["ARCHIVE_KEY"] },
-  "r2_buckets": [{ "binding": "ARCHIVE", "bucket_name": "example-archive" }],
+  "secrets": { "required": ["WRITE_TOKEN", "READ_TOKEN"] },
+  "r2_buckets": [{ "binding": "ARCHIVE", "bucket_name": "askem-archive" }],
   "observability": {
     "enabled": true,
     "head_sampling_rate": 0.05,

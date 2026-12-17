@@ -1,6 +1,3 @@
-:root[data-palette='graphite'] .logo {
-  filter: saturate(0.8);
-}
 :root[data-palette='classic'] {
   --radius: 16px;
   & header {
@@ -22,7 +19,7 @@
     color: light-dark(#965831, #da9667);
   }
 }
-:root:not([data-palette='graphite'], [data-palette='classic']) {
+:root:not([data-palette='classic']) {
   & header {
     min-height: 72px;
   }
