@@ -10,6 +10,7 @@ export default {
   recordRecent: 'Guardar chats recientes',
   defaults: 'Nuevos chats',
   defaultSites: 'Enviar también los nuevos chats a',
+  reorderSites: 'Arrastra para reordenar o pulsa Alt + ← / →',
   defaultsHint: 'Siempre se envía aquí. Por defecto, las siguientes preguntas solo se envían a esta pestaña.',
   appearance: 'Aspecto',
   theme: 'Tema',

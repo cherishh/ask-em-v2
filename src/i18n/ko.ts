@@ -10,6 +10,7 @@ export default {
   recordRecent: '최근 대화 저장',
   defaults: '새 대화 기본 설정',
   defaultSites: '새 대화를 함께 보낼 곳',
+  reorderSites: '드래그하거나 Alt + ← / → 키로 순서 변경',
   defaultsHint: '현재 탭에는 항상 보냅니다. 후속 질문은 기본적으로 이 탭에만 보냅니다.',
   appearance: '화면',
   theme: '테마',

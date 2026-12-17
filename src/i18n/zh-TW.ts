@@ -10,6 +10,7 @@ export default {
   recordRecent: '記錄最近對話',
   defaults: '新對話預設同步',
   defaultSites: '新對話也傳送到',
+  reorderSites: '拖曳排序，或按 Alt + ← / →',
   defaultsHint: '一律傳送到目前分頁，追問預設只傳送到這裡',
   appearance: '外觀',
   theme: '介面主題',

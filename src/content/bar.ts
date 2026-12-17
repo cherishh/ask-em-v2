@@ -1,6 +1,13 @@
 import { issueText, locale, t } from '../i18n'
 import { ArrowUpRight, BookmarkCheck, CheckCheck, Cloud, Ellipsis, X } from 'lucide'
-import { labels, providers, type Appearance, type Group, type Provider, type Result } from '../shared/model'
+import {
+  labels,
+  orderedProviders,
+  type Appearance,
+  type Group,
+  type Provider,
+  type Result,
+} from '../shared/model'
 import { groupTitle } from '../shared/conversations'
 import { followTheme } from '../ui/appearance'
 import type { Point, Position, Slot } from '../shared/placement'
@@ -12,6 +19,7 @@ import { glassEffect } from '../ui/glass'
 import { placeBar } from './placement'
 
 interface BarState {
+  providerOrder?: Provider[]
   available: Provider[]
   targets: Provider[]
   group?: Group
@@ -63,7 +71,6 @@ export function createBar(
   panel.hidden = true
   root.append(el('style', '', theme + '\n' + styles), strip, panel)
   document.documentElement.append(host)
-  const others = providers.filter((p) => p !== provider)
   const appearance = followTheme(host)
   const more = button(
     t('details'),
@@ -145,8 +152,10 @@ export function createBar(
     }
     const focused = root.activeElement
     const focus = focused?.getAttribute('aria-label')
-    const active = s.targets.length > 0
-    strip.setAttribute('aria-label', active ? t('recipients', list(s.targets)) : t('onlyHere'))
+    const others = orderedProviders(s.providerOrder).filter((p) => p !== provider)
+    const targets = others.filter((p) => s.targets.includes(p))
+    const active = targets.length > 0
+    strip.setAttribute('aria-label', active ? t('recipients', list(targets)) : t('onlyHere'))
     const options = providerGroup(others, s.targets, actions.change, t('targets'), (p) =>
       s.group?.members[p] ? t('existing') : t('newChat'),
     )
@@ -161,7 +170,7 @@ export function createBar(
     quick.disabled = !shortcut.targets.length && !active
     if (quick.disabled) quick.title = t('noTargets')
     else if (active) quick.title = t('clearSelection')
-    else if (last?.length) quick.title = t('lastSites', list(last))
+    else if (last?.length) quick.title = t('lastSites', list(others.filter((p) => last.includes(p))))
     updateStatus(s)
     for (const b of options.querySelectorAll('button')) {
       const p = b.dataset.provider as Provider
@@ -223,7 +232,7 @@ export function createBar(
     if (!s.group && !panel.childElementCount) {
       const recipients = el('div', 'recipients')
       recipients.append(el('span', '', active ? t('sendTo') : t('onlyHere')))
-      for (const p of [provider, ...s.targets]) {
+      for (const p of [provider, ...targets]) {
         const recipient = el('span')
         recipient.title = labels[p]
         recipient.append(logo(p))

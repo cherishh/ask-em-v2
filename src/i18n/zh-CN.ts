@@ -10,6 +10,7 @@ export default {
   recordRecent: '记录最近对话',
   defaults: '新对话默认同发',
   defaultSites: '新对话默认同发给',
+  reorderSites: '拖动排序，或按 Alt + ← / →',
   defaultsHint: '当前页始终发送，追问默认只发当前页',
   appearance: '外观',
   theme: '界面主题',

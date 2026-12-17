@@ -10,6 +10,7 @@ export default {
   recordRecent: '最近の会話を保存',
   defaults: '新規の送信先',
   defaultSites: '新しい会話の同時送信先',
+  reorderSites: 'ドラッグまたは Alt + ← / → で並べ替え',
   defaultsHint: 'このタブには常に送信します。追加の質問は初期設定ではこのタブにのみ送信します。',
   appearance: '外観',
   theme: 'テーマ',

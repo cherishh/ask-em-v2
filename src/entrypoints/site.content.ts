@@ -121,6 +121,7 @@ export default defineContentScript({
       const available = availableTargets(provider, identify(location.href)?.thread, group)
       targets = targets.filter((p) => available.includes(p))
       bar.render({
+        providerOrder: prefs.providerOrder,
         available,
         targets,
         group,

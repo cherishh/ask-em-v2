@@ -15,6 +15,11 @@ export const labels = {
 }
 export type Provider = keyof typeof home
 export const providers = Object.keys(home) as Provider[]
+// Keep saved positions when supported sites are added or removed.
+export function orderedProviders(saved?: unknown): Provider[] {
+  const known = Array.isArray(saved) ? saved.filter((p): p is Provider => providers.includes(p)) : []
+  return [...new Set([...known, ...providers])]
+}
 export const siteMatches = providers.map((p) => new URL(home[p]).origin + '/*')
 export function providerAt(origin: string) {
   return providers.find((p) => new URL(home[p]).origin === origin)
@@ -87,6 +92,7 @@ export type Appearance = 'auto' | 'light' | 'dark'
 export type Settings = {
   enabled: boolean
   defaults: Provider[]
+  providerOrder?: Provider[]
   appearance?: Appearance
   language?: Language
 }

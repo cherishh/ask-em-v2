@@ -10,6 +10,7 @@ export default {
   recordRecent: 'Save recent chats',
   defaults: 'New chats',
   defaultSites: 'Also send new chats to',
+  reorderSites: 'Drag to reorder or press Alt + ← / →',
   defaultsHint: 'Always send here. Follow-ups go only to this tab by default.',
   appearance: 'Appearance',
   theme: 'Theme',

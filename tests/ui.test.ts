@@ -3,6 +3,18 @@ import { describe, expect, it } from 'vitest'
 import { groupTitle, nativeTitle, relativeTime } from '../src/shared/conversations'
 import { sanitize, reasonCode, type Diagnostic } from '../src/shared/log'
 import { overlaps, relativePoint, sharedPosition, spots, type Position } from '../src/shared/placement'
+import { orderedProviders, providers } from '../src/shared/model'
+
+it('keeps the saved order, ignores removed or duplicate sites and appends new sites', () => {
+  expect(orderedProviders()).toEqual(providers)
+  expect(orderedProviders(['manus', 'claude', 'manus', 'retired'])).toEqual([
+    'manus',
+    'claude',
+    'chatgpt',
+    'gemini',
+    'deepseek',
+  ])
+})
 
 describe('toolbar placement', () => {
   const screen = { left: 0, top: 0, width: 1658, height: 913 }

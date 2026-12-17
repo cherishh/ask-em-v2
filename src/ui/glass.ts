@@ -124,6 +124,14 @@ export function glass(strip: HTMLElement, signal: AbortSignal) {
     },
     { signal },
   )
+  // A drop can move a button under a stationary pointer.
+  strip.addEventListener(
+    'pointerup',
+    (e) => {
+      if (!(e.target as Element).isConnected) center()
+    },
+    { signal },
+  )
   strip.addEventListener('pointerleave', center, { signal })
   strip.addEventListener('focusin', center, { signal })
   strip.addEventListener('focusout', center, { signal })

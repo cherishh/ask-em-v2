@@ -528,3 +528,27 @@ h2 {
   inset: 0;
   z-index: -1;
 }
+
+#choices .toggle {
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+}
+#choices:has([data-reordering]) :is(.lens, .light) {
+  opacity: 0;
+  transition: none;
+}
+#choices .toggle[data-moving] {
+  z-index: 3;
+  cursor: grabbing;
+  background: var(--surface);
+  box-shadow: 0 3px 10px #0002, 0 0 0 1px var(--line);
+}
+#choices .toggle[data-moving] svg {
+  transform: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #choices [data-reordering] .toggle:not([data-moving]) {
+    transition: translate 140ms ease-out;
+  }
+}

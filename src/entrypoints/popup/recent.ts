@@ -2,7 +2,7 @@ import { locale, t, onLanguageChange } from '../../i18n'
 import { maxLimit } from '../../shared/retention'
 import { X } from 'lucide'
 import { fallbackTitle, relativeTime } from '../../shared/conversations'
-import { labels } from '../../shared/model'
+import { labels, providers, type Provider } from '../../shared/model'
 import { ask, type RecentGroup, type RecentState, type Request } from '../../shared/protocol'
 import { button, el, icon, logo } from '../../ui/controls'
 
@@ -22,6 +22,8 @@ export function setupRecent(failure: (message: string) => void) {
   }
   let request = 0
   let previous = ''
+  let order = providers
+  let recent: RecentGroup[] = []
   let timer = 0
 
   function row(group: RecentGroup) {
@@ -39,7 +41,8 @@ export function setupRecent(failure: (message: string) => void) {
     const destinations = el('div', 'destinations')
     destinations.setAttribute('role', 'group')
     destinations.setAttribute('aria-label', name)
-    for (const { provider, status } of group.sites) {
+    const sites = [...group.sites].sort((a, b) => order.indexOf(a.provider) - order.indexOf(b.provider))
+    for (const { provider, status } of sites) {
       const hint = status && status !== 'confirmed' ? t(status) : ''
       const description = t('openSite', labels[provider]) + (hint ? ' · ' + hint : '')
       const site = button(
@@ -75,6 +78,26 @@ export function setupRecent(failure: (message: string) => void) {
     return item
   }
 
+  function render(groups: RecentGroup[]) {
+    recent = groups
+    const key = locale + JSON.stringify([order, groups])
+    if (previous !== key) {
+      const focus = list.contains(document.activeElement)
+        ? (document.activeElement as HTMLElement)
+        : undefined
+      const id = focus?.closest('li')?.dataset.group
+      const provider = focus?.dataset.provider
+      list.replaceChildren(...groups.map(row))
+      if (focus) {
+        const target = Array.from(list.querySelectorAll<HTMLButtonElement>('button')).find(
+          (b) => b.dataset.provider === provider && b.closest('li')?.dataset.group === id,
+        )
+        target?.focus()
+      }
+      previous = key
+    }
+  }
+
   async function refresh(
     action: Extract<Request, { type: 'recent' | 'setRecent' | 'removeRecent' | 'setRecentLimit' }> = {
       type: 'recent',
@@ -94,22 +117,7 @@ export function setupRecent(failure: (message: string) => void) {
       toggle.title = enabled ? t('disableRecent') : t('enableRecent')
       toggle.disabled = false
       section.hidden = false
-      const key = locale + JSON.stringify(groups)
-      if (previous !== key) {
-        const focus = list.contains(document.activeElement)
-          ? (document.activeElement as HTMLElement)
-          : undefined
-        const id = focus?.closest('li')?.dataset.group
-        const provider = focus?.dataset.provider
-        list.replaceChildren(...groups.map(row))
-        if (focus) {
-          const target = Array.from(list.querySelectorAll<HTMLButtonElement>('button')).find(
-            (b) => b.dataset.provider === provider && b.closest('li')?.dataset.group === id,
-          )
-          target?.focus()
-        }
-        previous = key
-      }
+      render(groups)
       if (groups.some((g) => g.sites.some((s) => s.status === 'sending')))
         timer = window.setTimeout(() => void refresh(), 1200)
     } catch {
@@ -122,4 +130,9 @@ export function setupRecent(failure: (message: string) => void) {
     void refresh({ type: 'setRecent', enabled: toggle.getAttribute('aria-checked') !== 'true' })
   onLanguageChange(() => void refresh())
   void refresh()
+  return (next: Provider[]) => {
+    if (order.every((p, i) => p === next[i])) return
+    order = next
+    render(recent)
+  }
 }

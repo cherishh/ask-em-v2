@@ -2,10 +2,11 @@ import { issueText, locale, onLanguageChange, setLanguage, t, type Key } from '.
 import { languages, type Language } from '../../i18n/locale'
 import { Globe, Download, Monitor, Moon, Sun, Trash2 } from 'lucide'
 import { ask, type Status } from '../../shared/protocol'
-import { providers, type Appearance, type Settings } from '../../shared/model'
+import { orderedProviders, type Appearance, type Settings } from '../../shared/model'
 import { logLimit, type LogEntry } from '../../shared/log'
 import { followTheme } from '../../ui/appearance'
 import { icon, providerGroup } from '../../ui/controls'
+import { enableReordering } from './reorder'
 import { setupPosition } from './position'
 import { setupRecent } from './recent'
 import { setupThemes } from './themes'
@@ -55,7 +56,7 @@ download.prepend(icon(Download))
 clear.append(icon(Trash2))
 void setupThemes(() => notify(t('themeError'), true))
 void setupPosition(() => notify(t('positionError'), true))
-setupRecent((message) => notify(message, true))
+const orderRecent = setupRecent((message) => notify(message, true))
 
 function notify(text: string, error = false) {
   clearTimeout(noticeTimer)
@@ -85,14 +86,16 @@ function draw() {
   // Keep the glass overlay and its motion intact when the selection changes.
   const choices = get('choices')
   choices.querySelector('.toggle-group')?.remove()
-  choices.append(
-    providerGroup(
-      providers,
-      settings.defaults,
-      (defaults) => void save({ ...settings, defaults }),
-      t('defaultSites'),
-    ),
+  const order = orderedProviders(settings.providerOrder)
+  const group = providerGroup(
+    order,
+    settings.defaults,
+    (defaults) => void save({ ...settings, defaults }),
+    t('defaultSites'),
   )
+  enableReordering(group, order, (providerOrder) => void save({ ...settings, providerOrder }))
+  choices.append(group)
+  orderRecent(order)
   const mode = settings.appearance ?? 'auto'
   theme.set(mode)
   for (const input of appearance) {
