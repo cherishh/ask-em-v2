@@ -60,12 +60,14 @@ export async function setupThemes(onError: () => void) {
 
   let active: Palette | undefined
   const setGlass = glassEffect(document.getElementById('choices')!)
+  const setAppearanceGlass = glassEffect(document.getElementById('appearance')!)
   function apply(value: unknown) {
     const id = paletteFor(value)
     if (active === id) return
     active = id
     const current = artworkByPalette[id]
     setGlass(id === 'glass')
+    setAppearanceGlass(id === 'glass')
     document.documentElement.dataset.palette = id
     header.querySelector('.scenery, .meter')?.remove()
     if (current.detail) header.prepend(artwork(current.detail))

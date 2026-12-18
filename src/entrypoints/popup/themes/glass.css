@@ -115,12 +115,25 @@
     background: transparent;
     box-shadow: none;
   }
+  & #appearance::before,
+  & #appearance .lens {
+    inset-block: 2px;
+    width: calc((100% - 8px) / 3);
+    border-radius: inherit;
+  }
+  & #appearance .lens {
+    height: auto;
+  }
+  & #appearance .lens span {
+    border-radius: inherit;
+  }
+  & #appearance:has(input:enabled:is(:hover, :focus-visible)) :is(.lens, .light) {
+    opacity: 1;
+  }
   & #appearance::before {
     content: '';
     position: absolute;
-    inset: 2px;
-    width: calc((100% - 8px) / 3);
-    border-radius: inherit;
+    left: 2px;
     box-shadow: var(--polish);
     background: var(--selected);
     z-index: -1;

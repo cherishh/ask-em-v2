@@ -431,8 +431,22 @@ async function popupThemes(popup, page) {
   await target.click()
   assert.equal(await target.getAttribute('aria-pressed'), pressed)
   assert.equal(await lens.count(), 1)
+  const appearance = popup.locator('#appearance')
+  const hover = appearance.locator('.lens')
+  const selected = await appearance.locator(':checked').inputValue()
+  for (const mode of ['auto', 'light', 'dark']) {
+    const input = appearance.locator('input[value=' + mode + ']')
+    await input.hover()
+    await check(async () => {
+      const visible = await hover.evaluate((el) => getComputedStyle(el).opacity === '1')
+      return visible && Math.abs((await hover.boundingBox()).x - (await input.boundingBox()).x) < 0.1
+    }, 'appearance lens missed ' + mode)
+    assert.equal(await appearance.locator(':checked').inputValue(), selected)
+  }
+  await trigger.hover()
+  await check(() => hover.evaluate((el) => getComputedStyle(el).opacity === '0'), 'appearance lens stuck')
   await choose('经典')
-  assert.equal(await popup.locator('header svg, #askem-bevel, #choices .lens, #choices .light').count(), 0)
+  assert.equal(await popup.locator('header svg, #askem-bevel, .lens, .light').count(), 0)
   assert.equal(await strip.evaluate((el) => getComputedStyle(el).backdropFilter), 'none')
   await choose('液态玻璃')
   console.log('PASS eight synchronized themes, shared glass lens, cleanup and persistence')

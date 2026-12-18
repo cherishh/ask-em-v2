@@ -65,8 +65,13 @@ function bevel(surface: HTMLElement, signal: AbortSignal, id = 'askem-bevel') {
 }
 
 export function glass(strip: HTMLElement, signal: AbortSignal) {
-  strip.classList.add('glass-strip')
-  bevel(strip, signal)
+  const radios = strip.role === 'radiogroup'
+  const item = radios ? 'label:has(input:enabled)' : 'button:enabled'
+  if (!radios) {
+    strip.classList.add('glass-strip')
+    bevel(strip, signal)
+    signal.addEventListener('abort', () => strip.classList.remove('glass-strip'))
+  }
   const light = el('span', 'light')
   const glint = el('span')
   const lens = el('span', 'lens')
@@ -76,7 +81,6 @@ export function glass(strip: HTMLElement, signal: AbortSignal) {
   light.ariaHidden = lens.ariaHidden = 'true'
   strip.prepend(light, lens)
   signal.addEventListener('abort', () => {
-    strip.classList.remove('glass-strip')
     light.remove()
     lens.remove()
   })
@@ -85,7 +89,7 @@ export function glass(strip: HTMLElement, signal: AbortSignal) {
   // from the actual layout so the same motion works in compact mode.
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   let previous: number | undefined
-  function aim(button: HTMLButtonElement) {
+  function aim(button: HTMLElement) {
     const x = button.offsetLeft
     if (x === previous) return
     lens.classList.toggle('arrive', previous === undefined)
@@ -104,8 +108,8 @@ export function glass(strip: HTMLElement, signal: AbortSignal) {
   }
   function center() {
     const button =
-      strip.querySelector<HTMLButtonElement>('button:enabled:hover') ??
-      strip.querySelector<HTMLButtonElement>('button:focus-visible')
+      strip.querySelector<HTMLElement>(item + ':hover') ??
+      strip.querySelector<HTMLElement>(radios ? 'label:has(:focus-visible)' : 'button:focus-visible')
     if (!button) {
       previous = undefined
       return
@@ -117,13 +121,18 @@ export function glass(strip: HTMLElement, signal: AbortSignal) {
     'pointermove',
     (e) => {
       if (e.buttons || e.pointerType === 'touch') return
-      const button = (e.target as Element).closest('button')
-      if (!button || button.disabled) return
+      const button = (e.target as Element).closest<HTMLElement>(item)
+      if (!button) return
       aim(button)
       glint.style.transform = 'translateX(' + (e.clientX - strip.getBoundingClientRect().left) + 'px)'
     },
     { signal },
   )
+  strip.addEventListener('pointerleave', center, { signal })
+  strip.addEventListener('focusin', center, { signal })
+  strip.addEventListener('focusout', center, { signal })
+  if (radios) return
+
   // A drop can move a button under a stationary pointer.
   strip.addEventListener(
     'pointerup',
@@ -132,9 +141,6 @@ export function glass(strip: HTMLElement, signal: AbortSignal) {
     },
     { signal },
   )
-  strip.addEventListener('pointerleave', center, { signal })
-  strip.addEventListener('focusin', center, { signal })
-  strip.addEventListener('focusout', center, { signal })
   strip.addEventListener(
     'click',
     (event) => {
