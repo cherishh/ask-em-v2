@@ -7,6 +7,7 @@ import { findGroup, finishing, linksChanged, saveTurn, saveMedia } from '../back
 import { changeRecent, openRecent, recent, refreshTitles, remember, watchTitles } from '../background/recent'
 import { finish, submit, switchTo } from '../background/delivery'
 import { stage, readChunk, cleanup } from '../background/files'
+import { showRewriteNote } from '../background/upgrade'
 import {
   siteMatches,
   identify,
@@ -177,9 +178,10 @@ export default defineBackground(() => {
     const position = (changes.position.newValue as Position | undefined) ?? { mode: 'auto' }
     void refreshTabs({ type: 'positionChanged', position })
   })
-  chrome.runtime.onInstalled.addListener(() => {
+  chrome.runtime.onInstalled.addListener((details) => {
     void log({ event: 'installed' })
     void maintain()
+    void showRewriteNote(details).catch(() => {})
   })
   chrome.runtime.onStartup.addListener(() => {
     void log({ event: 'startup' })
