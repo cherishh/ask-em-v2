@@ -5,6 +5,12 @@ const response = (status: number) => new Response(null, { status, headers: { 'Ca
 const valid =
   /^(?:assets\/[a-f0-9]{64}|(?:threads|groups)\/[a-f0-9-]{32,64}\/(?:membership|(?:members|broadcasts|events|messages)\/[a-f0-9-]{32,64}))$/
 
+const root = 'v2/(?:chatgpt|claude|gemini|deepseek|manus)/'
+const object = new RegExp('^' + root + '[a-f0-9]{64}/(?:prompts|messages|media|assets)/[a-f0-9]{64}$')
+const directory = new RegExp(
+  '^(?:v2/|' + root + '(?:[a-f0-9]{64}/(?:(?:prompts|messages|media|assets)/)?)?)$',
+)
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url)
@@ -23,6 +29,7 @@ export default {
     if (request.method === 'GET' && key === 'list') {
       const prefix = url.searchParams.get('prefix') ?? ''
       if (
+        !directory.test(prefix) &&
         !/^(?:groups|threads|assets)\/(?:[a-f0-9-]{32,64}\/(?:members\/|messages\/|broadcasts\/|events\/)?)?$/.test(
           prefix,
         )
@@ -38,13 +45,13 @@ export default {
         { headers: { 'Cache-Control': 'no-store' } },
       )
     }
-    if (!valid.test(key)) return response(404)
+    if (!valid.test(key) && !object.test(key)) return response(404)
     if (request.method === 'GET') {
       const obj = await env.ARCHIVE.get(key)
       if (!obj) return response(404)
       return new Response(obj.body, {
         headers: {
-          'Content-Type': key.startsWith('assets/') ? 'application/octet-stream' : 'application/json',
+          'Content-Type': key.includes('assets/') ? 'application/octet-stream' : 'application/json',
           'X-Content-Type-Options': 'nosniff',
           'Cache-Control': 'private, no-store',
           'Content-Disposition': 'attachment',
@@ -54,8 +61,9 @@ export default {
     }
     if (request.method !== 'PUT') return response(405)
     const sha = request.headers.get('X-Content-SHA256') ?? ''
-    const asset = key.startsWith('assets/')
-    if (!/^[a-f0-9]{64}$/.test(sha) || (asset && !key.endsWith(sha))) return response(400)
+    const asset = key.includes('assets/')
+    if (!/^[a-f0-9]{64}$/.test(sha) || ((asset || key.startsWith('v2/')) && !key.endsWith(sha)))
+      return response(400)
     const length = Number(request.headers.get('Content-Length') ?? -1)
     if (length < 0 || length > (asset ? 25 : 2) * 1024 * 1024) return response(413)
     const prior = await env.ARCHIVE.head(key)

@@ -55,6 +55,8 @@ export type Part =
       label: string
       href?: string
       availability?: 'reference'
+      offset?: number
+      slot?: string
     }
   | { type: 'code' | 'table' | 'math'; text: string; language?: string }
 export type Turn = { key: string; question: string; answer: string; parts: Part[]; busy: boolean }

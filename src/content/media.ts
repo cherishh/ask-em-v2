@@ -1,0 +1,231 @@
+import { captureImage, generatedImages } from '../archive/images'
+import { bounded } from '../providers/bounded'
+import { claudeHistory, type Download } from '../providers/outputs'
+import { fileLimit, sameThread, identify, type Thread, type Turn } from '../shared/model'
+import { ask } from '../shared/protocol'
+import { stageFiles } from './files'
+import type { Extract } from './history'
+
+type Material = {
+  file: File
+  via: 'blob' | 'pixels' | 'download' | 'artifact'
+  width?: number
+  height?: number
+}
+
+// Never give a page-controlled URL to the extension worker. Accept only
+// observed site file routes, no redirects, bounded even without Content-Length.
+async function download(thread: Thread, item: Download): Promise<Material | undefined> {
+  const url = new URL(item.url)
+  const gpt =
+    thread.provider === 'chatgpt' &&
+    url.origin === 'https://chatgpt.com' &&
+    url.pathname === '/backend-api/estuary/content' &&
+    !!item.id &&
+    url.searchParams.get('id') === item.id
+  const manus =
+    thread.provider === 'manus' &&
+    /^https:\/\/private-[a-z0-9-]+\.manuscdn\.com$/.test(url.origin) &&
+    url.pathname.includes(thread.id)
+  if ((!gpt && !manus) || url.username || url.password || !(item.size > 0 && item.size <= fileLimit)) return
+  const res = await fetch(url, {
+    redirect: 'error',
+    credentials: gpt ? 'same-origin' : 'omit',
+    referrerPolicy: 'no-referrer',
+    signal: AbortSignal.timeout(25000),
+  })
+  const reader = res.body?.getReader()
+  if (!res.ok || !reader) return
+  const parts: BlobPart[] = []
+  let length = 0
+  try {
+    while (true) {
+      const { value, done } = await reader.read()
+      if (done) break
+      length += value.length
+      if (length > item.size) return
+      parts.push(value)
+    }
+  } finally {
+    void reader.cancel().catch(() => {})
+  }
+  if (length !== item.size) return
+  const type = res.headers.get('content-type')?.split(';')[0] || item.mime || 'application/octet-stream'
+  return { file: new File(parts, item.name, { type }), via: 'download' }
+}
+
+export function mediaCollector() {
+  const checked = new Map<string, number>()
+  const jobs = new Map<string, { attempts: number; next: number }>()
+  const downloads = new Map<string, Download>()
+  let generation = 0
+  function clear() {
+    generation++
+    checked.clear()
+    jobs.clear()
+    downloads.clear()
+  }
+  function observe(files: Download[]) {
+    for (const d of files.slice(0, 100)) {
+      if (
+        typeof d?.url !== 'string' ||
+        d.url.length > 16384 ||
+        typeof d.name !== 'string' ||
+        !d.name ||
+        d.name.length > 255 ||
+        !Number.isSafeInteger(d.size)
+      )
+        continue
+      downloads.set(d.id || d.url, d)
+    }
+    while (downloads.size > 150) downloads.delete(downloads.keys().next().value!)
+  }
+  function scan(thread: Thread, turn: Turn, match?: Extract) {
+    const key = turn.key
+    const live = generation
+    const current = () => live === generation && sameThread(identify(location.href)?.thread, thread)
+    const submit = (slot: string, version: string, read: () => Promise<Material | undefined>) => {
+      const tag = JSON.stringify([key, slot, version])
+      let job = jobs.get(tag)
+      if (job && (job.next > Date.now() || job.attempts >= 4)) return
+      job = { next: Infinity, attempts: (job?.attempts ?? 0) + 1 }
+      jobs.set(tag, job)
+      const attempt = job
+      void (async () => {
+        const data = await read()
+        if (!data || !current()) throw Error('unavailable')
+        const id = crypto.randomUUID()
+        const [file] = await stageFiles(id, [data.file])
+        if (!current() || !file) return
+        await ask({
+          type: 'archiveMedia',
+          thread,
+          turn: key,
+          id,
+          file,
+          slot,
+          via: data.via,
+          width: data.width,
+          height: data.height,
+        })
+      })().catch(() => {
+        attempt.next = Date.now() + 3000 * attempt.attempts
+      })
+    }
+    const { provider } = thread
+    if (provider === 'gemini' || provider === 'chatgpt') {
+      const question = document.querySelector(
+        provider === 'gemini'
+          ? '#' + CSS.escape(key) + ' > user-query'
+          : '[data-accepted-prompt-id="' + CSS.escape(key) + '"]',
+      )
+      if (question) {
+        generatedImages(provider, question)
+          .slice(0, 16)
+          .forEach((img, index) => {
+            const slot = 'image-' + index
+            const existing = turn.parts.filter((p) => p.type === 'image')[index]
+            if (existing && existing.type === 'image') existing.slot = slot
+            else turn.parts.push({ type: 'image', label: slot, slot, availability: 'reference' })
+            if (!img.complete || !img.naturalWidth) return
+            submit(slot, img.currentSrc, async () => {
+              const data = await captureImage(img)
+              if (data.source === 'missing' || generatedImages(provider, question)[index] !== img) return
+              const { width, height, source, bytes } = data
+              return {
+                file: new File([bytes], slot + '.' + bytes.type.split('/')[1], { type: bytes.type }),
+                width,
+                height,
+                via: source,
+              }
+            })
+          })
+      }
+      if (provider === 'chatgpt')
+        for (const ref of match?.files ?? []) {
+          const item = downloads.get(ref.id)
+          turn.parts.push({ type: 'unknown', label: ref.name, availability: 'reference', offset: ref.offset })
+          if (item?.name === ref.name) submit('file-' + ref.id, item.url, () => download(thread, item))
+        }
+    }
+    if (provider === 'claude') {
+      const capture = (row?: Extract) => {
+        for (const { name, content } of row?.artifacts ?? []) {
+          submit('artifact-' + name, content, async () => ({
+            file: new File([content], name, { type: name.endsWith('.html') ? 'text/html' : 'text/plain' }),
+            via: 'artifact',
+          }))
+        }
+      }
+      capture(match)
+      const card = document.querySelector(
+        '[data-turn-key="' + CSS.escape(key + '-hub-reply') + '"] [data-testid="frame-card-open"]',
+      )
+      if (card) {
+        turn.parts.push({ type: 'unknown', label: 'Artifact', availability: 'reference' })
+        // Some visits only load the compact timeline. Only fetch the current
+        // chat when an eligible turn has a published card but no source.
+        if (!match?.artifacts?.length && (checked.get(key) ?? 0) < Date.now()) {
+          checked.set(key, Infinity)
+          void readPublished(thread, key)
+            .then((row) => {
+              if (!current()) return
+              if (row?.artifacts?.length) capture(row)
+              else checked.set(key, Date.now() + 120000)
+            })
+            .catch(() => {
+              if (current()) checked.set(key, Date.now() + 120000)
+            })
+        }
+      }
+    }
+    if (provider === 'manus') {
+      const blocks = Array.from(document.querySelectorAll<HTMLElement>('[data-turn-id]'))
+      const block = blocks.find(
+        (b) =>
+          b.querySelector('[data-chat-question-bubble=true]')?.closest<HTMLElement>('[data-event-id]')
+            ?.dataset.eventId === key,
+      )
+      if (!block) return
+      const cards = blocks.flatMap((b) =>
+        Array.from(b.querySelectorAll<HTMLElement>('[data-event-id] div.truncate')).filter(
+          (n) => !n.closest('[data-chat-question-bubble]') && !n.children.length,
+        ),
+      )
+      for (const card of cards) {
+        const name = card.textContent?.trim()
+        if (!name || name.length > 255 || !block.contains(card) || !/[.][a-z0-9]{1,10}$/i.test(name)) continue
+        turn.parts.push({ type: 'unknown', label: name, availability: 'reference' })
+        if (cards.filter((n) => n.textContent?.trim() === name).length !== 1) continue
+        const matches = [...downloads.values()].filter((item) => item.name === name)
+        const item = matches[0]
+        if (item && matches.length === 1) submit('file-' + name, item.url, () => download(thread, item))
+      }
+    }
+  }
+  return { clear, scan, observe }
+}
+
+async function readPublished(thread: Thread, key: string) {
+  if (location.origin !== 'https://claude.ai' || !sameThread(identify(location.href)?.thread, thread)) return
+  const roots = new Set<string>()
+  for (const entry of performance.getEntriesByType('resource')) {
+    if (!entry.name.startsWith(location.origin + '/api/organizations/')) continue
+    const root = new URL(entry.name).pathname.match(/^\/api\/organizations\/[a-f0-9-]{36}\//i)?.[0]
+    if (root) roots.add(root)
+  }
+  if (roots.size !== 1) return
+  const path = [...roots][0] + 'chat_conversations/' + encodeURIComponent(thread.id)
+  const res = await fetch(path + '?tree=True&rendering_mode=messages&render_all_tools=true', {
+    redirect: 'error',
+    credentials: 'same-origin',
+    signal: AbortSignal.timeout(15000),
+  })
+  if (!res.ok || !res.body) return
+  const raw = await bounded(res.body.getReader(), false)
+  if (!raw) return
+  const rows = claudeHistory(JSON.parse(new TextDecoder().decode(raw)), thread.id).filter(
+    (row) => row.key === key,
+  )
+  if (rows.length === 1) return rows[0]
+}

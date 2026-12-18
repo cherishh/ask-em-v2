@@ -103,6 +103,8 @@ describe('original attachment handling', () => {
   it('matches visible order after removal', () => {
     expect(resolveFiles([img, pdf], ['Remove invoice.pdf'])).toEqual([pdf])
     expect(resolveFiles([img, pdf], ['PDF\ninvoice', ''])).toEqual([pdf, img])
+    const chart = { ...img, name: 'invoice.png' }
+    expect(resolveFiles([chart, pdf], ['PDF\ninvoice', ''], true)).toEqual([pdf, chart])
   })
   it('matches a renamed Claude paste to the original bytes even when another screenshot was removed', async () => {
     const a = new File(['one'], 'image.png', { type: 'image/png' })

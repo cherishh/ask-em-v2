@@ -36,6 +36,9 @@ export function resolveFiles<T extends { name: string; type?: string; mime?: str
         value === filename || value.startsWith(filename + ' ') || value.startsWith(filename + '\n')
       if (exact(raw, base) || exact(name, base)) return true
       if (!stem) return false
+      // Gemini shows "PDF\nreport" next to an unlabeled report.png.
+      // A visible PDF badge disambiguates the shared stem.
+      if (name === 'pdf\n' + stem) return base.endsWith('.pdf')
       if (name === stem || name.endsWith('\n' + stem)) return true
       return (f.type || f.mime)?.startsWith('image/') && exact(name, stem + '.webp')
     })

@@ -66,10 +66,11 @@ export async function enqueue(id: string | undefined, path: string, body: Blob, 
   await tx.done
   if (old && old.sha !== sha) throw Error('归档记录冲突')
 }
-export async function record(id: string | undefined, path: string, value: object) {
-  if (!id) return
-  const json = JSON.stringify({ v: 1, ...value })
-  await enqueue(id, path, new Blob([json], { type: 'application/json' }), await sha256(json))
+export async function record(id: string, directory: string, value: object) {
+  const body = new Blob([JSON.stringify({ v: 2, ...value })], { type: 'application/json' })
+  if (body.size > 2 * 1024 * 1024) throw Error('归档记录过大')
+  const sha = await sha256(await body.arrayBuffer())
+  await enqueue(id, directory + '/' + sha, body, sha)
 }
 let active: Promise<void> | undefined
 let again = false

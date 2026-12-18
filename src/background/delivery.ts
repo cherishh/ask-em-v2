@@ -1,9 +1,9 @@
 import { log } from './log'
 import { reasonCode } from '../shared/log'
 import { db, type Attempt } from '../archive/store'
-import { flush, record } from '../archive/cloud'
+import { flush } from '../archive/cloud'
 import { acceptFiles } from './files'
-import { findGroup, join } from './library'
+import { findGroup, join, savePrompt } from './library'
 import {
   availableTargets,
   home,
@@ -122,6 +122,7 @@ async function deliver(intent: Intent, a: Attempt, expected?: Thread): Promise<R
             )
               return { outcome: 'uncertain', reason: '会话已切换' }
             const updated = await join(a.group, reply.thread, reply.turn, a.destination)
+            await savePrompt(a.sourceTab, reply.thread, reply.turn, intent.payload)
             if (!expected && updated.activeAt) void refreshPeers(updated, tab.id).catch(() => {})
             await chrome.tabs
               .sendMessage(tab.id, { type: 'linked', turn: reply.turn, url: reply.thread.url })
@@ -153,12 +154,6 @@ export async function finish(a: Attempt, result: Result) {
   })
   a.result = result
   await (await db).put('attempts', a, a.id + ':' + a.provider)
-  await record(a.destination, 'groups/' + a.group + '/events/' + crypto.randomUUID(), {
-    at: Date.now(),
-    submitId: a.id,
-    provider: a.provider,
-    result,
-  })
   const notice: Notification = { type: 'notice', id: a.id, target: a.provider, result }
   await chrome.tabs.sendMessage(a.sourceTab, notice).catch(() => {})
   void flush()
@@ -189,18 +184,11 @@ export async function submit(sourceTab: number, intent: Intent) {
     .sendMessage(sourceTab, { type: 'linked', turn: intent.turn, url: thread.url })
     .catch(() => {})
   try {
-    await acceptFiles(sourceTab, payload, intent.destination)
+    await acceptFiles(sourceTab, payload)
   } catch (e) {
     intent.issue = message(e)
   }
-  await record(intent.destination, 'groups/' + group.id + '/broadcasts/' + payload.id, {
-    at,
-    thread,
-    turn: intent.turn,
-    payload,
-    targets,
-    issue: intent.issue,
-  })
+  await savePrompt(sourceTab, thread, intent.turn, payload, !!intent.issue)
   void flush()
   // Retain an independent task per target even when a sibling is slow.
   const store = await db

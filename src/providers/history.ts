@@ -35,9 +35,18 @@ export function gptHistory(data: unknown, id: string) {
       !obj(m.metadata).is_visually_hidden_from_conversation
     ) {
       prior.answer = text
+      prior.files = list(obj(m.metadata).content_references)
+        .map(obj)
+        .filter((f) => f.type === 'file' && str(f.id) && str(f.name))
+        .map((f) => ({
+          id: str(f.id),
+          name: str(f.name),
+          offset: typeof f.start_idx === 'number' ? f.start_idx : undefined,
+        }))
+      if (!prior.files.length) delete prior.files
     }
   }
-  return answer.filter((row) => row.answer)
+  return answer.filter((row) => row.answer || row.files?.length)
 }
 export function geminiHistory(raw: string, id: string) {
   const result: Extract[] = []
@@ -50,6 +59,8 @@ export function geminiHistory(raw: string, id: string) {
         for (const turn of list(at(JSON.parse(payload), 0))) {
           const question = str(at(turn, 2, 0, 0)),
             answer = str(at(turn, 3, 0, 0, 1, 0))
+              .replace(/https?:\/\/googleusercontent\.com\/image_generation_content\/[^\s)]+/g, '')
+              .trim()
           const key = str(at(turn, 0, 1)).replace(/^r_/, '')
           if (question && answer) result.push({ question, answer, key: key || undefined })
         }

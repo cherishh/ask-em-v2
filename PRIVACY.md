@@ -1,6 +1,6 @@
 # ask'em privacy policy
 
-Version 0.3.0 · December 17, 2026 · Tuxi · [one77r@gmail.com](mailto:one77r@gmail.com)
+Version 0.3.0 · December 18, 2026 · Tuxi · [one77r@gmail.com](mailto:one77r@gmail.com)
 
 ask'em lets you send one question to several AI chat websites and optionally keep a copy of those conversations on your own server. You can use the extension without an ask'em account or an archive. The developer does not operate a server that receives your conversations.
 
@@ -20,7 +20,7 @@ Your current site receives your message normally. When you send, the extension a
 
 Archiving is off by default. To enable it, enter a server URL and write token or import a writer configuration, then test and connect. Chrome requests access to the chosen HTTPS origin. Only connect to a server you trust. The extension saves the destination and write token in your Chrome profile and sends the token to that server for authentication. It does not need a read token or a Cloudflare account key.
 
-After connection, new synchronized questions and subsequent messages in linked chats can be archived, including follow-ups sent on a single site. The archive may contain prompts, answers and revisions, files and file names, links to media, provider identifiers, conversation URLs, timestamps and delivery results. It does not backfill chats from before connection. Transfers use HTTPS. There is no additional application-level encryption of stored credentials or backups.
+After connection, new synchronized questions and subsequent messages in linked chats can be archived, including follow-ups sent on a single site. The archive may contain prompts, answers and revisions, files and file names, rendered images, generated documents, audio and video attachments, published artifact source, links, provider identifiers, conversation URLs and timestamps. Each site’s conversations are stored separately. For eligible turns, the extension may read a generated file from the chat service or its file host, save pixels already displayed in the reply, or request the current Claude conversation to recover a published artifact. New backups omit synchronization groups, recipient lists and delivery results. Earlier backups may still include them. It does not backfill chats from before connection. Transfers use HTTPS. There is no additional application-level encryption of stored credentials or backups.
 
 Pending writes are stored locally for retry until they succeed or you discard them when disconnecting. Disconnecting stops future uploads. The supplied self-hosted archive has no automatic expiry. You control retention and deletion through your storage provider. Removing a recent link, disconnecting or uninstalling does not delete copies on chat sites or in your archive. Uninstalling clears extension storage in that Chrome profile. Delete exported files separately.
 

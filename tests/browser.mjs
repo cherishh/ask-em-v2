@@ -639,7 +639,7 @@ async function removedInFlight(popup) {
   const replies = () =>
     [...archive].filter(([k, v]) => k.includes('/messages/') && JSON.parse(v).turn.question === question)
   await check(() => replies().length === 2, 'late target failed to archive after unlink', 12000)
-  assert.ok(replies().every(([, v]) => JSON.parse(v).group === group.id))
+  assert.ok(replies().every(([, v]) => !('group' in JSON.parse(v))))
   assert.deepEqual(await recent(), [])
   await check(() => button(manus, 'claude').isDisabled(), 'late target restored a link')
   assert.equal(await button(source, 'manus').isDisabled(), true)
@@ -678,15 +678,23 @@ async function renamedClaudeImage(popup) {
   await send(source, query)
   const request = () =>
     [...archive]
-      .filter(([k]) => k.includes('/broadcasts/'))
+      .filter(([k]) => k.includes('/prompts/'))
       .map(([, b]) => JSON.parse(b))
-      .find((b) => b.payload.text === query)
+      .find((b) => b.thread.provider === 'claude' && b.payload.text === query)
   await check(() => !!request(), 'no archive for Claude paste')
-  assert.equal(request().issue, undefined, 'renamed preview was rejected')
+  assert.equal(request().missingAttachments, undefined, 'renamed preview was rejected')
   const [file] = request().payload.files
   assert.equal(file.name, 'image.png')
-  await check(() => archive.has('assets/' + file.sha), 'no archived original')
-  assert.deepEqual(archive.get('assets/' + file.sha), png)
+  const root = [...archive.keys()]
+    .find(
+      (k) =>
+        k.startsWith('v2/claude/') &&
+        k.includes('/prompts/') &&
+        JSON.parse(archive.get(k)).payload.text === query,
+    )
+    .split('/prompts/')[0]
+  await check(() => archive.has(root + '/assets/' + file.sha), 'no archived original')
+  assert.deepEqual(archive.get(root + '/assets/' + file.sha), png)
   const opened = () => pages().filter((p) => !before.has(p))
   await check(() => opened().length === 2, 'missing destinations')
   const gemini = () => opened().find((p) => p.url().startsWith('https://gemini.google.com/'))
@@ -754,7 +762,7 @@ async function extendedSites(worker) {
       .map(([, v]) => JSON.parse(v))
       .filter((m) => m.turn.question === q && m.turn.answer === 'Answer')
   await check(() => replies('two destinations').length === 3, 'missing new site answers')
-  assert.equal(new Set(replies('two destinations').map((m) => m.group)).size, 1)
+  assert.equal(new Set(replies('two destinations').map((m) => m.thread.provider)).size, 3)
   // A full-screen overlay with no ARIA role must also block a follow-up.
   await manus.evaluate(() => {
     const overlay = document.createElement('div')
@@ -850,15 +858,21 @@ async function coldGemini(worker) {
   const answers = () =>
     records('messages').filter((m) => m.turn.question === '6+7?' && m.turn.answer === 'Answer')
   await check(() => new Set(answers().map((m) => m.thread.provider)).size === 3, 'missing archived answer')
-  const groups = new Set(answers().map((m) => m.group))
-  assert.equal(groups.size, 1)
-  const broadcasts = records('broadcasts').filter((b) => b.payload.text === '6+7?')
-  assert.equal(broadcasts.length, 1)
-  assert.deepEqual(broadcasts[0].targets, ['chatgpt', 'gemini'])
-  assert.deepEqual(
-    broadcasts[0].payload.files.map((file) => archive.get('assets/' + file.sha)?.length),
-    [400000, 8],
+  assert.ok(answers().every((m) => m.v === 2 && m.capturedAt && !('group' in m)))
+  const prompts = [...archive].filter(
+    ([k, v]) => k.includes('/prompts/') && JSON.parse(v).payload.text === '6+7?',
   )
+  assert.equal(prompts.length, 3)
+  for (const [key, v] of prompts) {
+    const prompt = JSON.parse(v)
+    assert.ok(!('targets' in prompt) && !('id' in prompt.payload))
+    const root = key.split('/prompts/')[0]
+    assert.ok(root.startsWith('v2/' + prompt.thread.provider + '/'))
+    assert.deepEqual(
+      prompt.payload.files.map((f) => archive.get(root + '/assets/' + f.sha)?.length),
+      [400000, 8],
+    )
+  }
   for (const page of [claude, gpt, target]) {
     const attempts = await sent(page)
     assert.deepEqual(
@@ -918,7 +932,7 @@ async function archiveIsolation(popup) {
   const records = [...archive.values()].map((v) => v.toString()).join(' ')
   assert.ok(records.includes('after explicit opt-in'))
   assert.ok(!records.includes('private while off') && !records.includes('queued for first server'))
-  assert.ok(![...archive.keys()].some((k) => k.startsWith('assets/')))
+  assert.ok(![...archive.keys()].some((k) => k.includes('/assets/')))
   console.log('PASS disconnect with pending writes, attachment delivery while off, no cross-server replay')
 }
 try {
@@ -1059,12 +1073,12 @@ try {
       })
     const [jobs, attempts] = await Promise.all([all('outbox'), all('attempts')])
     return {
-      assets: jobs.filter((j) => j.key.startsWith('assets/')).length,
+      assets: jobs.filter((j) => j.key.includes('/assets/')).length,
       messages: jobs.filter((j) => j.key.includes('/messages/')).length,
       attempts: attempts.map((x) => x.result?.outcome),
     }
   })
-  assert.equal(queue.assets, 2)
+  assert.equal(queue.assets, 6)
   assert.equal(queue.attempts.filter((x) => x === 'confirmed').length, 6)
   assert.equal(queue.attempts.filter((x) => x === 'unsent').length, 1)
   assert.ok(queue.messages >= 10)
@@ -1079,7 +1093,7 @@ try {
     18000,
   )
   await g.locator('#askem-2 .bar[data-state="idle"]').waitFor({ timeout: 5000 })
-  assert.equal([...archive.keys()].filter((k) => k.startsWith('assets/')).length, 2)
+  assert.equal([...archive.keys()].filter((k) => k.includes('/assets/')).length, 6)
   const messages = [...archive].filter(([k]) => k.includes('/messages/')).map(([, v]) => JSON.parse(v))
   assert.ok(messages.length >= 10)
   assert.equal(messages.filter((x) => x.turn.question === 'only on GPT').length, 1)

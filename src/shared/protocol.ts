@@ -30,6 +30,17 @@ export type Request =
   | { type: 'stage'; id: string; sha: string; offset: number; bytes: string }
   | { type: 'read'; id: string; sha: string; offset: number }
   | { type: 'submit'; intent: Intent }
+  | {
+      type: 'archiveMedia'
+      thread: Thread
+      turn: string
+      id: string
+      file: FileRef
+      slot: string
+      via: 'blob' | 'pixels' | 'download' | 'artifact'
+      width?: number
+      height?: number
+    }
   | { type: 'observed'; thread: Thread; turn: Turn; source: 'page' | 'network' }
   | { type: 'settings'; settings: Settings }
   | { type: 'pin'; point: Point }

@@ -30,6 +30,20 @@ export const gemini: Site = {
       const response = parent.querySelector<HTMLElement>('model-response')
       const content = response?.querySelector<HTMLElement>('message-content')
       const row = turn(parent.id, user, content ?? response)
+      // Image controls (e.g. Edit) are not part of the assistant reply.
+      if (
+        content &&
+        (!row.answer.trim() || content.querySelector('generated-image,sources-carousel-inline'))
+      ) {
+        const copy = content.cloneNode(true) as HTMLElement
+        for (const el of copy.querySelectorAll(
+          'generated-image,sources-carousel-inline,button,style,script,[hidden],[aria-hidden=true],source-footnote',
+        ))
+          el.remove()
+        // In a background tab the message may be mounted but not painted.
+        for (const el of copy.querySelectorAll('p,li,br,pre')) el.after('\n')
+        row.answer = copy.textContent?.trim() ?? ''
+      }
       const lines = elements('.query-text-line', user)
       if (lines.length) row.question = lines.map((l) => l.innerText).join('\n')
       return [row]

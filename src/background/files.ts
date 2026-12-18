@@ -12,7 +12,11 @@ export async function stage(tab: number, id: string, sha: string, offset: number
   if (blob.size > fileLimit) throw Error('单个文件不能超过 25 MB')
   await store.put('files', { bytes: blob, created: Date.now() }, key)
 }
-export async function acceptFiles(tab: number, packet: Packet, destination?: string) {
+export async function acceptFiles(
+  tab: number,
+  packet: Packet,
+  target?: { destination: string; root: string },
+) {
   const store = await db
   if (packet.files.reduce((s, f) => s + f.size, 0) > totalLimit) throw Error('附件总量超过 50 MB')
   for (const file of packet.files) {
@@ -23,7 +27,7 @@ export async function acceptFiles(tab: number, packet: Packet, destination?: str
       (await sha256(await chunk.bytes.arrayBuffer())) !== file.sha
     )
       throw Error('附件校验失败')
-    await enqueue(destination, 'assets/' + file.sha, chunk.bytes, file.sha)
+    if (target) await enqueue(target.destination, target.root + '/assets/' + file.sha, chunk.bytes, file.sha)
   }
 }
 export async function readChunk(tab: number, id: string, sha: string, offset: number) {

@@ -32,7 +32,13 @@ interface Schema extends DBSchema {
   members: { key: string; value: Member; indexes: { group: string } }
   captures: {
     key: [string, string]
-    value: { archive: string; expires: number; destination: string }
+    value: {
+      archive: string
+      expires: number
+      destination: string
+      at?: number
+      revisions?: Record<string, string>
+    }
     indexes: { expires: number }
   }
   attempts: { key: string; value: Attempt }

@@ -3,7 +3,7 @@ import { reasonCode } from '../shared/log'
 import { defineBackground } from 'wxt/utils/define-background'
 import { db } from '../archive/store'
 import { archiveHealth, flush, pair, progress, destination, disconnect } from '../archive/cloud'
-import { findGroup, finishing, linksChanged, saveTurn } from '../background/library'
+import { findGroup, finishing, linksChanged, saveTurn, saveMedia } from '../background/library'
 import { changeRecent, openRecent, recent, refreshTitles, remember, watchTitles } from '../background/recent'
 import { finish, submit, switchTo } from '../background/delivery'
 import { stage, readChunk, cleanup } from '../background/files'
@@ -122,6 +122,11 @@ async function receive(req: Request, sender: chrome.runtime.MessageSender) {
     case 'submit':
       if (!sameThread(page.thread, req.intent.thread)) throw Error('来源会话已变更')
       return submit(tab, req.intent)
+    case 'archiveMedia':
+      if (!sameThread(page.thread, req.thread)) throw Error('会话已切换')
+      await saveMedia(tab, req)
+      void flush()
+      return
     case 'observed':
       if (!sameThread(page.thread, req.thread)) return
       await saveTurn(req.thread, req.turn, req.source)
