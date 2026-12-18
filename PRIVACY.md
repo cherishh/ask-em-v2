@@ -1,6 +1,6 @@
 # ask'em privacy policy
 
-Version 0.4.0 · December 18, 2026 · Tuxi · [one77r@gmail.com](mailto:one77r@gmail.com)
+Version 0.4.1 · December 18, 2026 · Tuxi · [one77r@gmail.com](mailto:one77r@gmail.com)
 
 ask'em lets you send one question to several AI chat websites and optionally keep a copy of those conversations on your own server. You can use the extension without an ask'em account or an archive. The developer does not operate a server that receives your conversations.
 
@@ -12,6 +12,7 @@ Your current site receives your message normally. When you send, the extension a
 
 ## What stays in your Chrome profile
 
+- To show a one-time note to people upgrading from v1, ask'em checks the previous version and, if needed, whether a v1 storage key exists. It does not read the contents of that key. A local flag records whether the note has been shown.
 - Settings, recent conversation links, titles, site and message identifiers, timestamps and delivery status help you resume a conversation. Recent conversations default to three groups. You can change the limit up to 99, remove a group or turn this feature off in the popup.
 - Temporary file copies and delivery records are eligible for periodic cleanup after one hour. Removing a recent group stops future linking. A reply already being captured for an authorized turn may still finish within the capture window of up to one hour.
 - The latest 1,000 diagnostic events include sites, short task identifiers, timing, counts, outcomes and error reasons. Logs exclude message text, file names and contents, chat URLs and secrets. You can clear them or export a file containing the logs, browser and extension versions, settings and connection status. Exports stay on your device unless you share them.
