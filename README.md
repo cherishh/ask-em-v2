@@ -105,3 +105,9 @@ node worker/restore.mjs gemini <上一步列出的thread摘要> ./my-export
 - `node worker/check.mjs` 使用实际配对文件验证远端鉴权、校验和、幂等性及读取。此命令会向配置的桶写入一个固定的小型样本。
 
 测试记录见 [验证说明](VERIFICATION.md)。
+
+## 许可证
+
+Copyright (C) 2026 Tuxi.
+
+ask'em 扩展和归档 Worker 均采用 [GNU Affero General Public License v3.0](LICENSE)（`AGPL-3.0-only`）。如需单独的商业授权，请[联系作者](mailto:one77r@gmail.com)。
