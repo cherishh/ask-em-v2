@@ -1,6 +1,6 @@
 # ask'em
 
-**English** · [简体中文](README.zh-CN.md)
+[Install from the Chrome Web Store](https://chromewebstore.google.com/detail/askem/ifbadohfegoobjdfmjcolidcidkffidb) · **English** · [简体中文](README.zh-CN.md)
 
 Ask the same question in **ChatGPT, Claude, Gemini, DeepSeek, and Manus**. Write on any of their websites, pick the other recipients, and press Enter. Each reply stays in its own tab, with the site's original formatting, tools, and media.
 

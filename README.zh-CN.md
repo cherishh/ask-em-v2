@@ -1,6 +1,6 @@
 # ask'em
 
-[English](README.md) · **简体中文**
+[从 Chrome 应用商店安装](https://chromewebstore.google.com/detail/askem/ifbadohfegoobjdfmjcolidcidkffidb) · [English](README.md) · **简体中文**
 
 在 ChatGPT、Claude、Gemini、DeepSeek、Manus 的原生网页向多家发同一条提问，各自在原标签页回答。Chrome 扩展负责收件人、投递和私有归档。每套部署按单人使用设计。
 
