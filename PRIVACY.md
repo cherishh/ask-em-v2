@@ -1,6 +1,6 @@
 # ask'em privacy policy
 
-Version 0.3.0 · December 18, 2026 · Tuxi · [one77r@gmail.com](mailto:one77r@gmail.com)
+Version 0.4.0 · December 18, 2026 · Tuxi · [one77r@gmail.com](mailto:one77r@gmail.com)
 
 ask'em lets you send one question to several AI chat websites and optionally keep a copy of those conversations on your own server. You can use the extension without an ask'em account or an archive. The developer does not operate a server that receives your conversations.
 

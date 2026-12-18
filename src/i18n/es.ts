@@ -174,5 +174,7 @@ export default {
   permissionError: 'Permite el acceso al servidor e inténtalo de nuevo.',
   endpointError: 'Usa una URL HTTPS sin ruta, puerto ni parámetros.',
   writerError: 'Selecciona writer.private.json o introduce el token de escritura.',
+  archiveUpgrade:
+    'Si usas un servidor de archivo antiguo, actualízalo para admitir v2 y vuelve a intentarlo. Mantén la conexión para conservar los elementos pendientes.',
   connectionError: 'Verifica la URL del servidor y el token de escritura.',
 } as const

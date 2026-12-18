@@ -172,5 +172,7 @@ export default {
   permissionError: '请允许访问该服务器后重试。',
   endpointError: '请填写 HTTPS 地址，不要包含路径、端口或参数。',
   writerError: '请选择 writer.private.json 或填写写入令牌。',
+  archiveUpgrade:
+    '如果你使用的是旧版归档服务，请先更新到支持 v2 的版本，再点重试。保持当前连接即可，待存内容会保留。',
   connectionError: '连接失败，请检查服务器地址和写入令牌。',
 } as const

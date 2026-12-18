@@ -172,5 +172,7 @@ export default {
   permissionError: '請允許存取此伺服器後重試。',
   endpointError: '請輸入 HTTPS 網址，不要包含路徑、連接埠或參數。',
   writerError: '請選擇 writer.private.json 或輸入寫入權杖。',
+  archiveUpgrade:
+    '如果你使用的是舊版封存服務，請先更新到支援 v2 的版本，再按重試。保持目前的連線即可，待儲存的內容會保留。',
   connectionError: '連線失敗，請檢查伺服器網址和寫入權杖。',
 } as const

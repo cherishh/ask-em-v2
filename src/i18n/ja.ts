@@ -173,5 +173,7 @@ export default {
   permissionError: 'サーバーへのアクセスを許可して再試行してください。',
   endpointError: 'パス、ポート、パラメーターのない HTTPS アドレスを入力してください。',
   writerError: 'writer.private.json を選択するか、書き込みトークンを入力してください。',
+  archiveUpgrade:
+    '古いアーカイブサーバーをお使いの場合は、v2 対応版に更新してから再試行してください。接続を維持すると保留中のデータが残ります。',
   connectionError: 'サーバー URL と書き込みトークンを確認してください。',
 } as const

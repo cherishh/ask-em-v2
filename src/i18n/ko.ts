@@ -173,5 +173,7 @@ export default {
   permissionError: '서버 접근을 허용하고 다시 시도하세요.',
   endpointError: '경로, 포트, 매개변수 없이 HTTPS 주소를 입력하세요.',
   writerError: 'writer.private.json을 선택하거나 쓰기 토큰을 입력하세요.',
+  archiveUpgrade:
+    '이전 보관 서버를 사용 중이라면 v2를 지원하는 버전으로 업데이트한 후 다시 시도하세요. 연결을 유지하면 대기 중인 항목이 보존됩니다.',
   connectionError: '서버 주소 및 쓰기 토큰을 확인하고 다시 시도하세요.',
 } as const

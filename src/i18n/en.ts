@@ -173,5 +173,7 @@ export default {
   permissionError: 'Allow access to this server and try again.',
   endpointError: 'Enter an HTTPS address without a path, port or query.',
   writerError: 'Choose writer.private.json or enter your write token.',
+  archiveUpgrade:
+    'If you use an older archive server, update it to support v2 and retry. Keep your current connection and pending items.',
   connectionError: 'Check the server address and write token, then try again.',
 } as const

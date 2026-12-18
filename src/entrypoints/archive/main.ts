@@ -48,6 +48,7 @@ async function refresh() {
   get('queue').textContent = [
     s.pending ? t('pending', s.pending) : t('queueEmpty'),
     s.failure && issueText(s.failure),
+    s.failure === 'HTTP 404' && t('archiveUpgrade'),
   ]
     .filter(Boolean)
     .join(' · ')
