@@ -1,113 +1,160 @@
 # ask'em
 
-在 ChatGPT、Claude、Gemini、DeepSeek、Manus 的原生网页向多家发同一条提问，各自在原标签页回答。Chrome 扩展负责收件人、投递和私有归档。每套部署按单人使用设计。
+**English** · [简体中文](README.zh-CN.md)
 
-## 使用
+Ask the same question in **ChatGPT, Claude, Gemini, DeepSeek, and Manus**. Write on any of their websites, pick the other recipients, and press Enter. Each reply stays in its own tab, with the site's original formatting, tools, and media.
 
-1. 在支持的普通聊天页面打开新会话或已有会话。安装或重载扩展之前就打开的标签页需要刷新。
-2. 胶囊显示其他站点的图标。点图标切换，亮起的会收到本条消息。都不选就只发当前页。悬停或用 Tab 聚焦可看提示。当前页始终发送，保留原生 Enter 和发送按钮。
-3. 双勾可全选，叉号可取消同发。提交后恢复为仅当前页，悬停带勾的书签可预览上次组合，点击重新选中。只转发本次提问与可确认的附件，单聊和别家的回答不进入其他站点的上下文。
-4. 右侧「···」随时可查看投递与归档详情，点带箭头的整行跳转。发送中，蓝光沿胶囊边缘移动。全部目标原页出现匹配的提问后，绿边短暂亮起。回答和云端归档进度另计。打开系统的「减少动态效果」后，描边保持静止。
-5. 工具栏里的 ask'em 可暂停，也可设置新对话的默认收件人。初始没有预选，单次调整不改变默认值。拖动这一排图标可调整站点顺序，按 Esc 取消，也可以聚焦图标后按 Alt + ← / → 移动。顺序保存在本机，同时应用到最近对话、网页指示栏和详情菜单。旧版请保持停用。
-6. 「外观」左侧的主题选择器同步改变弹窗、页面指示栏和详情菜单，默认使用液态玻璃。还可选择经典、夜航、星期日刊、调频电台、七嘴八舌、发球局和万花筒。「液态玻璃」使用内置背景，默认同发按钮与页面胶囊共用折射和悬停动效。其他主题仅在按钮上显示悬停和按下反馈。右侧从左至右是自动、浅色、深色。默认自动，收件人栏和详情菜单优先跟随网页，识别不到网页主题时跟随系统。扩展弹窗跟随系统。手动选择会立即统一所有站点和弹窗的外观，不会改动原站设置。
-7. 点击弹窗左下角的地球图标切换语言。支持英语、简体中文、繁體中文、한국어、日本語和 Español。默认跟随 Chrome 界面语言，其他语言回退到英语。设置仅保存在本机，不改动原站的语言或对话内容。
+ask'em is a Chrome extension. You can send prompts and attachments without running a server. If you want an independent copy of your conversations, you can [set up a private archive](#private-archive) on your own Cloudflare account. Each deployment is designed for one person.
 
-已有会话只允许向同组已关联的站点追问。浅灰色的站点尚未关联，不可选。没有关联站点时只能发当前页。要加入新的站点，请从新对话发起同发。
+## Send a prompt
 
-### 最近对话
+1. Open a regular chat on a supported site. Refresh tabs that were open when you installed or reloaded the extension. Keep the old ask'em extension disabled.
+2. The floating bar shows the **other** sites. Click an icon to include it in this send. Highlighted sites will receive your prompt. Hover or use Tab to see each control's label. The current chat always receives the message, even if you leave every icon off.
+3. Use the double check mark to select all sites or **×** to clear the selection. Send with the site's usual Enter key or Send button. Only the current prompt and verified attachments go to the selected sites. Private follow-ups and other sites' replies stay out of their context.
+4. Open **···** to check delivery and archive progress. Click any row with an arrow to switch to that conversation.
 
-工具栏弹窗显示本机保留的同发对话，按最近一次确认的提问排序，单独追问也会更新。点击站点图标会切到该组的原会话，标签已关闭时按原地址重新打开。蓝框表示正在投递，「!」只出现在未发送或待确认的站点上。尚未确认会话地址时只能尝试定位原来的新对话标签，点击图标不会重新发送。
+**Follow-ups go only to the current tab by default.** Hover over the checked bookmark to preview your last selection, then click to reuse it. In an existing chat you can select only sites already linked to that conversation. Unlinked sites appear dimmed. To include a new site, start a new chat.
 
-胶囊的「···」顶部显示同一组标题。优先采用发起站点的原生标题，其次采用其他已关联页面的标题，暂时取不到时显示站点和时间。通过站点侧栏切换会话后，上一组的任务不会再更新当前页的提示。原站还没确认提问就离开时，同发可能中止，回到原页可以补采已关联的问答。
+### Delivery status
 
-「最近对话」就是本机的同发关联列表。默认保留 3 组，滑块可设为 1–99 组，拖动时预览，松开后生效。列表最多显示 3 行，超过时滚动查看。超出上限时移除最久未提问的组。调低上限、点击「×」或关闭记录都会删除相应的本机关联。调高上限、重新开启、打开旧会话或更新标题均不会补回。升级时只保留原列表中可见的组。
+| Indicator | What it means |
+| --- | --- |
+| Moving blue outline | Delivery is in progress. With reduced motion enabled, the outline stays still. |
+| Brief green outline | A matching prompt appeared on every selected site. Replies and cloud backups have their own progress. |
+| Orange outline | ask'em is waiting or needs you to check a destination. |
+| Red outline | Something went wrong. An archive failure alone changes the outline without marking a site. |
+| **!** on a site | The message was not sent or delivery is uncertain. Open **···** for details. |
 
-解除关联后，原站对话与已有 R2 备份保留，旧会话不能再同发，后续追问也不再归档。关闭记录时仍可从新对话发起一次同发并备份。移除记录不会取消已发起的投递。每个已确认的提问可在确认后 1 小时内继续采集该条回答，即使对应的组已移除。标题和最近活动时间不进入诊断日志。
+**Delivered** confirms that the prompt appeared in the destination chat. Check the reply to see whether the model could read the files. **Not sent** can leave a draft in the destination tab. If delivery is uncertain, check that tab before sending again. ask'em never automatically resends an uncertain prompt. Cloud retries apply only to archive writes.
 
-### 状态和位置
+- **Manus** uses the current account's task mode and may spend credits. **Select all** includes Manus. If a dialog blocks the composer, open **···**, switch to Manus, and handle the dialog yourself. Delivery resumes if the wait hasn't timed out. After a timeout, check the chat and any draft first.
+- **Gemini** may process a send only when a background tab starts rendering again. Text left in the composer can still be sent. Let the page resume and check the conversation before trying again.
 
-橙边表示还在等待或需要确认，红边表示发生异常。特定站点待确认或未发送时，对应图标会带「!」。归档失败只显示红边。点「···」可查看原因。
+### Recent chats
 
-所有站点共用一个位置。拖动胶囊任意位置，松手后记住位置，按 Esc 可取消拖动。位置按可用窗口的比例保存在本机，不写入云端，也不在日志中记录坐标。
+Open ask'em in the Chrome toolbar to see locally linked conversations. **Recent chats** sorts groups by the most recent confirmed prompt, including a follow-up sent to only one site. Click a site icon to switch to its tab or reopen its URL. Until the URL is known, ask'em can only look for the original new-chat tab. Clicking an icon here never resends a message. A blue outline indicates delivery in progress and **!** marks a site that needs attention.
 
-在扩展弹窗的「指示栏位置」可选自动避让、输入框上方或下方、四个角，或恢复「上次拖放」。默认自动避让依次检查输入框下方、上方，放不下就靠右下角。手动选角落或拖放时不自动避开网页控件。升级时若原有站点的位置设置不同，将恢复为自动避让。
+The **···** menu shows the same group title. ask'em uses the initiating site's title first, then another linked site's title, then the site name and time. Switching chats from a site's sidebar stops the previous group's updates from appearing in the current chat. Leaving before the site confirms your prompt can interrupt delivery. Reopening a linked chat may let ask'em capture missing messages.
 
-「原页已出现」指目标网页出现了匹配的新用户消息。模型是否正确读取文件要看原页回答。「未发送」时目标可能留有已填入的草稿。「待确认」表示无法排除已经发出，请检查原页。投递不会在不确定时自动重发。云端重试只处理归档。
+- **Keep** defaults to 3 groups. Drag the slider to preview a limit from 1 to 99 and release to apply it. Scroll to see more than three rows. The least recently used groups drop off first.
+- Lowering the limit, removing a row with **×**, or switching off **Save recent chats** deletes the corresponding local links. Increasing the limit, turning history back on, reopening a chat, or updating a title won't restore them. When you upgrade from an older version, ask'em keeps only the groups that appeared in your previous list.
+- Unlinking leaves the original chats and existing R2 backups intact. The old chats lose cross-site follow-ups and future archiving. With history off, you can still send a new prompt to multiple sites and archive that exchange.
+- Removing a group does not cancel deliveries already in progress. For up to one hour after a prompt is confirmed, ask'em can still capture its reply. Titles and recent activity times stay out of diagnostic logs.
 
-Manus 使用当前账号的任务模式，可能消耗积分。「全选」包含 Manus。扩展升级后会保留原来的默认收件人。若 Manus 的弹窗挡住输入框，来源页会标出「!」。点「···」跳到 Manus，处理弹窗后会在等待期限内继续。扩展不会替你点击弹窗。超时后请先检查原页和草稿。
+### Customize the extension
 
-Gemini 在后台可能延后执行已接收的发送操作。即使输入框里还留着文字，页面恢复渲染时也可能自行发出。遇到「待确认」请先等原页恢复，再核对会话，避免重复提交。
+Open the ask'em popup in Chrome's toolbar to pause the extension or change these settings.
 
-## 导出诊断日志
+- **New chats** sets default recipients for the first prompt. The initial selection is empty. A one-time selection leaves your defaults unchanged, and upgrades preserve them. Drag the site icons to reorder them, or focus one and press Alt + ← or →. Esc cancels a drag. The order is saved locally and applies to recent chats, the floating bar, and its details menu.
+- **Indicator position** applies to all sites. Automatic placement tries below the composer, then above it, then the bottom-right corner. You can also choose above, below, any corner, or your last custom position. Drag anywhere on the bar to place it, release to save, or press Esc to cancel. Custom positions scale with the available window size. Fixed corners and custom positions can overlap page controls. Conflicting per-site positions from older versions reset to automatic. Coordinates stay local and out of logs.
+- **Appearance** changes the popup, bar, and details menu together. Liquid Glass is the default. It uses a built-in background and shares refraction and hover effects between the recipient controls and the bar. Classic, Night Flight, Sunday Post, FM Radio, Chatter, Match Point, and Kaleidoscope use simple hover and press feedback.
+- **Auto**, **Light**, and **Dark** control the color scheme. In Auto, the bar and details follow the site when possible, then the system. The popup follows the system. Light and Dark apply immediately across all sites and the popup while leaving the sites' own settings alone.
+- **Language** is under the globe icon at the bottom left. Choose English, 简体中文, 繁體中文, 한국어, 日本語, or Español. By default ask'em follows Chrome's interface language and falls back to English. The preference stays on this device and affects only the extension.
 
-复现问题后，点 Chrome 工具栏的 ask'em →「诊断日志」旁的「导出」，下载 `askem-logs-*.json`。按 `entries[].at` 查看 UTC 时间，按 `trace` 的短编号串联同一次投递的来源和目标步骤。`editor_wait` 表示还在等待新对话的模型控件，`editor_found` 的 `editorReplaced` 表示是否换过编辑器。`submit_click` 只记录触发点击，`turn_pending` 表示页面仍在处理，最终投递结果以 `result` 为准。`layout` 可检查收件人栏的位置，`target_failed` 和 `result` 可检查附件预览、按钮状态和失败原因，`archive_failure` 可查看归档重试情况。
+## Export diagnostic logs
 
-诊断日志只在本机保留最近 1,000 条，不写入 R2。导出文件含扩展及浏览器版本、设置、配对与待存状态，以及站点、时间、数量、耗时等运行信息。不记录提问和回答正文、附件内容、文件名、会话地址或密钥。点垃圾桶再点「确认清空」只会清除本机诊断日志，保留配对、投递任务和归档。
+Reproduce the issue, then open ask'em in the Chrome toolbar and click **Export** beside **Diagnostics**. In the downloaded `askem-logs-*.json`, use `entries[].at` for UTC timestamps and the short `trace` ID to follow one delivery across tabs.
 
-排查附件时，`submit_intent.files` 是发送时页面显示的预览数，`capturedFiles` 是扩展捕获的候选文件数，`pastedFiles` 是其中通过粘贴添加的数量。删除预览后候选文件可能多于可见附件。`source_confirmed.files` 表示最终匹配的文件数。
+| Field or event | What to check |
+| --- | --- |
+| `editor_wait`, `editor_found` | Whether the new chat is waiting for model controls and whether the site replaced the editor (`editorReplaced`). |
+| `submit_intent.files`, `capturedFiles`, `pastedFiles` | Visible previews, candidate files, and pasted candidates. Removing a preview can leave more candidates than visible files. |
+| `source_confirmed.files` | Number of files matched to the submitted prompt. |
+| `submit_click`, `turn_pending`, `result` | A click was triggered, the site is still processing, or a final delivery result is available. |
+| `layout` | Floating bar placement. |
+| `target_failed`, `result` | Attachment previews, button state, and failure reasons. |
+| `archive_failure` | Archive retries. |
 
-## 安装和维护
+Your Chrome profile keeps the latest 1,000 events. Logs never go to R2. Exports include extension and browser versions, settings, connection and queue status, sites, timestamps, counts, and timings. They omit prompts, replies, file names, file contents, chat URLs, and secrets. Click the trash icon and confirm to clear local logs. Your connection, deliveries, and backups remain intact.
 
-使用 Node 22.23+、pnpm 12 和 Chrome。执行 `pnpm install --frozen-lockfile`、`pnpm build`，在 `chrome://extensions/` 加载已解压的 `.output/chrome-mv3`。构建目录是日常安装路径，移动或清理会影响使用。变更源码后重新构建，点击 ask'em 的重载按钮并刷新需要使用的网页。
+## Install from source
 
-### 可选的私有归档
+Use Node.js 22.23+, pnpm 12, and Chrome. Run these commands from the repository root.
 
-归档默认关闭。未连接时只保留同发、最近对话和投递所需的本机状态，不为云端备份积压正文或附件。无需部署服务即可使用同发。
+```sh
+pnpm install --frozen-lockfile
+pnpm build
+```
 
-[部署到 Cloudflare](https://deploy.workers.cloudflare.com/?url=https://github.com/cherishh/ask-em-v2/tree/main/worker) · [部署步骤和自建服务协议](worker/README.md)
+Open `chrome://extensions/`, enable Developer mode, click **Load unpacked**, and select `.output/chrome-mv3`. Chrome loads the extension directly from that directory, so keep it in place. After source changes, rebuild, reload ask'em on the extensions page, and refresh the chat tabs you want to use.
 
-1. 在自己的 Cloudflare 账号启用 R2。使用上方部署按钮，分别生成并配置写入和读取令牌。也可以在仓库根目录执行 `pnpm exec wrangler login`、`pnpm archive:setup` 自动创建独立 Worker、私有桶和两份凭据。
-2. 点击插件弹窗中的「云端归档」，填写服务器的 HTTPS 地址和写入令牌，或导入自动生成的 `worker/writer.private.json`。核对地址后点「测试并连接」，仅授权目标域名。不要导入读取令牌或 Cloudflare API 密钥。
-3. 从连接后新发送的同发消息和已关联对话的新追问开始归档。提问、回答及修订、附件、可取得的生成内容和原站会话地址会发到你指定的服务器。不会补传关闭期间的内容。浏览器保存写入凭据，命令行使用独立的 `worker/reader.private.json`。凭据和备份没有额外的应用层加密。
-4. 网络失败时保留当前连接的待写入队列。切换服务器前先重试至队列清空，或在断开时确认丢弃待存项目。断开不会删除云端备份。旧测试版的固定地址、凭据和未绑定目的地的待存数据不会迁移。
+## Private archive
 
-## 读取与验证
+Archiving is off by default. When disconnected, ask'em keeps only the local state needed for delivery and recent chats. It does not queue new messages or files for future backup.
 
-已有 BYOS 用户请先在保留私有配置的原目录运行 `pnpm archive:setup` 更新 Worker，保留原来的桶和凭据。旧 Worker 不认识新版路径，会拒绝写入。升级期间保留待写队列，更新完成后重试即可。旧数据保持原样，仍可用 `pnpm archive` 列出旧组，或 `pnpm archive <组ID> --json` 读取。
+[Deploy to Cloudflare](https://deploy.workers.cloudflare.com/?url=https://github.com/cherishh/ask-em-v2/tree/main/worker) · [Deployment guide and archive API](worker/README.md)
+
+1. Enable R2 in your Cloudflare account. Use the deployment link above and configure separate write and read tokens. Alternatively, run `pnpm exec wrangler login` and `pnpm archive:setup` from the repository root to create a dedicated Worker, a private bucket, and both credentials.
+2. Open **Cloud archive** in the popup. Enter the server's HTTPS URL and write token, or import the generated `worker/writer.private.json`. Verify the address, click **Test & connect**, and grant access only to that host. Keep the read token and Cloudflare API keys out of the extension.
+3. Once connected, new prompts sent to multiple sites and new follow-ups in linked chats are eligible for backup. Your server receives prompts, replies and revisions, attachments, available generated content, and original chat URLs. Messages sent while disconnected are skipped. The browser stores the write credential. The command line uses a separate `worker/reader.private.json`. Credentials and backups have no additional application-level encryption.
+4. If a write fails, ask'em queues it for the current server. Before switching servers, retry until the queue is empty or confirm that you want to discard pending items when disconnecting. Disconnecting leaves existing backups intact. The fixed endpoint, credentials, and unbound pending writes from early test builds do not migrate.
+
+### Upgrade an existing archive
+
+Run `pnpm archive:setup` in the original checkout with your private configuration in place. This updates the Worker while keeping your bucket and credentials. Older Workers reject the v2 paths. Keep the connection and pending queue intact during the upgrade, then retry. Existing backups stay in place. Use `pnpm archive` to list legacy groups and `pnpm archive <group-id> --json` to read one.
+
+### Restore and verify a conversation
+
+The first command lists all archived conversations. The second lists only Gemini chats.
 
 ```sh
 node worker/restore.mjs
 node worker/restore.mjs gemini
-node worker/restore.mjs gemini <上一步列出的thread摘要> ./my-export
 ```
 
-前两条分别列出所有站点和单站的对话摘要。第三条用只读凭据从 R2 独立重建一段对话。指定一个尚不存在的目录，打开 `index.html` 离线查看，或从 `conversation.json` 读取按时间排序的用户与助手消息。正文保留文本或 Markdown，附件位于 `assets/`，原始内容修订存于 `revisions.json`。作品源码按文本展示，避免自动执行生成代码。目录包含敏感信息，请妥善保存。
+Copy the desired row's `thread` hash into the command below in place of `THREAD_HASH`. Choose an output directory that doesn't exist yet.
 
-每段对话独立保存在 `v2/{provider}/{threadHash}/` 下。后缀均为对象实际字节的 SHA-256。只需该目录即可还原，不需要其他站点、同步组或浏览器数据。
+```sh
+node worker/restore.mjs gemini THREAD_HASH ./my-export
+```
 
-| 子目录 | 内容 |
+The restore tool uses read-only credentials. Open `index.html` to read the conversation offline, or load `conversation.json` for chronological user and assistant messages in plain text or Markdown. Files are in `assets/` and the original records and revisions are in `revisions.json`. The viewer displays artifact source as text to avoid running generated code. Keep the export private.
+
+Each conversation lives under `v2/{provider}/{threadHash}/`. Every object's name is the SHA-256 digest of its bytes. That directory contains everything needed to restore the chat independently of other providers, local links, and browser state.
+
+| Directory | Contents |
 | --- | --- |
-| `prompts/` | 已确认的用户提问、原生消息键、时间与本轮附件引用 |
-| `messages/` | 回答的页面或结构化修订，含采集时间、原文、代码、表格、公式与链接等 |
-| `media/` | 生成文件所属的轮次、位置、文件名、类型、摘要与采集方式 |
-| `assets/` | 用户附件与回答文件的字节，每件最多 25 MiB |
+| `prompts/` | Confirmed prompts, native message IDs, timestamps, and attachment references for each turn. |
+| `messages/` | Reply revisions from the page or structured data, including capture times, original text, code, tables, formulas, and links. |
+| `media/` | Each generated file's turn, position, name, type, digest, and capture method. |
+| `assets/` | Original bytes of user attachments and captured reply files, up to 25 MiB each. |
 
-命令会检查记录和附件摘要，报告已知缺失项，发现不完整时退出码为 2。完全没加载过的内容无法靠回读发现。同发关联、目标列表和投递结果留在本机，扩展不会从备份恢复同步关系。
+The tool verifies record and file digests, reports known gaps, and exits with code 2 for an incomplete export. It cannot detect content that never loaded. Chat links between sites, recipient lists, and delivery results stay local. Restoring an archive does not recreate those links.
 
-## 维护边界
+## How it works and known limits
 
-- [站点适配器](src/providers) 定位唯一编辑器、文件输入和发送按钮，并读取实际对话。站点改版先检查这里。临时模式和登录状态只覆盖已识别的特征。优先使用各站一个稳定账号的普通会话，不支持跨账号、项目、专用工作区或隐私模式。
-- [提交捕获](src/content/capture.ts) 在原生事件内复制文件句柄，等待新的用户消息。只接受可信用户操作。验证后用 [分块传输](src/content/files.ts) 传送文件，单文件 25 MiB，每条合计 50 MiB，还受各站自身限制。
-- [Claude](src/providers/claude.ts) 可能给粘贴的截图改名。按文件名无法匹配时，扩展用同一张附件卡片上的本地图片预览与捕获的原件核对大小和 SHA-256。只有唯一匹配的原件才能同发和归档，预览本身不会作为附件发送。
-- [目标投递](src/content/delivery.ts) 在目标页等待可编辑、空草稿、可用上传入口、匹配预览和原生提交按钮。Gemini 新会话需要先看到已选模型，输入框出现时可能仍是临时版本。点击后默认核对 45 秒，若观察到 Gemini 待处理消息，核对期限放宽到 120 秒。仅在会话地址和匹配的新消息都出现后确认，不会再次点击。后台页可能暂停预览或回答渲染，目标页有草稿时保留原样。重名、云盘引用、多个匿名预览、粘贴转附件或无法取到原始字节时，可能整条跳过。
-- [Gemini 后台调度](src/providers/gemini-idle.ts) 在网页初始化前包装原生 `requestIdleCallback`，以兼容站点缓存调度函数。仅在该页隐藏且正在投递或刚确认的 60 秒内，给该页新注册、未指定超时的空闲回调补上 500 ms 超时。原生取消、前台行为及已有超时设置保留。失败后停用，投递开始信号最长有效 5 分钟。浏览器仍可能延后执行或冻结整个标签页。
-- [后台消息列表](src/entrypoints/background-list.content.ts) 处理 DeepSeek 和 Manus 的虚拟列表。后台标签页可能收不到首次尺寸回调。仅在需要读取且列表为空时，按实际尺寸通知该列表尚未收到回调的观察器。Manus 还需要一次滚动事件来计算显示区间，保留滚动位置。
-- [DeepSeek](src/providers/deepseek.ts) 以回复的正数 ID 关联问题，排除临时负数 ID 和思考区。[Manus](src/providers/manus.ts) 按任务内的用户事件 ID 关联正文，从未绘制的消息节点补读文字。两站均依赖页面实际加载的内容，Manus 在任务文件清单可用且文件卡片能唯一匹配时保存文件，不备份完整执行轨迹或外部工作区。
-- [后台投递](src/background/delivery.ts) 负责找到原对话、并行安排各站任务、记录结果。按组和目标互斥，在发送指令前持久化状态。扩展重启后将超时任务标成「待确认」或「未发送」。任务和传输文件通常一小时后清理。关联索引与待存项目存于扩展 IndexedDB，写入确认后移除待存副本。
-- [历史观察](src/entrypoints/history.content.ts) 处理站点正常加载的部分历史响应。已归档轮次出现 Claude 作品卡片但缺少源码时，可向 Claude 补读当前对话。结构化解析和 [页面观察](src/content/history.ts) 分离。回答可保存文字、部分代码、表格、公式和引用信息。ChatGPT 和 Gemini 生图优先读取页面文件，地址失效时尝试保存已显示的像素，可能低于下载分辨率。ChatGPT 部分文件需先在原站预览或下载，临时地址只用于当场取文件。支持部分 Claude 作品源码。原生音视频会话、动画、多文件项目和外部依赖可能无法完整还原。重开原页可补采能识别的内容。未加载的长历史、生成中直接关页、编辑和分支可能缺失。
-- [云端写入](src/archive/cloud.ts) 与 [Worker](worker/index.ts) 独立于投递。对象条件创建，校验摘要，失败退避重试。单条 JSON 记录上限 2 MiB。Worker 不提供删除接口。
+### Capture and delivery
 
-## 开发验证
+- [Provider adapters](src/providers) locate the editor, file input, and Send button and read the conversation. Start here when a site changes. Detection of temporary chats and sign-in state covers known page patterns only. Use regular chats with one stable account per site. Switching accounts, projects, dedicated workspaces, and private modes are unsupported.
+- [Prompt capture](src/content/capture.ts) copies file handles during trusted user events and waits for a new user message. After verification, [file transfer](src/content/files.ts) sends files in chunks. Limits are 25 MiB per file and 50 MiB per prompt. Sites can impose lower limits.
+- [Claude](src/providers/claude.ts) may rename pasted screenshots. If names don't match, ask'em compares the size and SHA-256 of the local preview on the same attachment card with the captured originals. Only a unique match can be sent or archived. The preview itself is never sent as an attachment.
+- [Delivery in the destination tab](src/content/delivery.ts) waits for an editable, empty composer, usable upload controls, matching previews, and the site's Send button. Gemini also needs a selected model because its first editor may be temporary. After clicking Send, ask'em checks for up to 45 seconds, or 120 seconds if Gemini shows a pending message. Confirmation requires both a chat URL and a matching new message. ask'em clicks only once and preserves existing drafts. Duplicate names, cloud file references, ambiguous previews, pastes converted to attachments, or unavailable file bytes can cause the whole prompt to be skipped.
+- [Background delivery](src/background/delivery.ts) locates linked chats and sends to destinations in parallel. Only one delivery runs per group and destination at a time. State is saved before a send command. After an extension restart, timed-out tasks are marked for review or as unsent. Tasks and transfer files normally expire after an hour. The link index and pending archive writes live in IndexedDB. Confirmed writes leave the queue.
 
-- `pnpm test` 验证会话、附件、归档边界和三家结构化数据样本。
-- `pnpm typecheck` 检查扩展和 Worker，生成的环境类型已忽略。
-- `pnpm exec playwright install chromium` 安装测试浏览器。执行 `pnpm build && pnpm e2e`，使用独立 Chromium 配置、临时 HTTPS 证书和本地模拟站点测试真实 MV3 包。测试只使用模拟密钥。需要 OpenSSL。
-- `node worker/check.mjs` 使用实际配对文件验证远端鉴权、校验和、幂等性及读取。此命令会向配置的桶写入一个固定的小型样本。
+### Background tabs
 
-测试记录见 [验证说明](VERIFICATION.md)。
+- [Gemini scheduling](src/providers/gemini-idle.ts) wraps the native `requestIdleCallback` before the page initializes so the site can cache it. While a hidden tab is receiving a delivery and for 60 seconds after confirmation, new idle callbacks without a timeout get a 500 ms timeout. Foreground behavior, explicit timeouts, existing callbacks, and cancellation stay unchanged. The wrapper stops applying on failure or after a five-minute activation limit. Chrome can still delay rendering or freeze the tab.
+- [Background message lists](src/entrypoints/background-list.content.ts) handle virtualized lists on DeepSeek and Manus. A hidden tab can miss its first size notification. When a needed list is empty, ask'em reports its current size to observers still waiting for their first notification. Manus also needs a scroll event to render its visible range. The scroll position stays unchanged.
 
-## 许可证
+### Reply capture and storage
+
+- [DeepSeek](src/providers/deepseek.ts) matches questions and answers by positive message IDs, excluding temporary negative IDs and reasoning panels. [Manus](src/providers/manus.ts) reads unrendered message bodies using user event IDs within a task. Both depend on data the site loads. Manus saves a file when a file card uniquely matches the task's file list. Full execution traces and external workspaces are outside the archive.
+- [History capture](src/entrypoints/history.content.ts) reads selected history responses during normal page loads. If an archived turn contains a Claude artifact card without source, ask'em can request the current conversation to retrieve it. Structured parsing is separate from [page observation](src/content/history.ts). Replies can include text, code, tables, formulas, and citations.
+- For images generated by ChatGPT or Gemini, ask'em tries to save the file directly from the page. If the URL has expired, ask'em tries to save the displayed pixels, which may have a lower resolution. Some ChatGPT files require a preview or download on the original site first. Temporary URLs are used only to retrieve the file during capture.
+- Some Claude artifact source can be saved. Voice and video sessions, animations, multi-file projects, and external dependencies may be incomplete. Reopening the original chat can recover supported content. Unloaded history, closing a tab during generation, edits, and branches can leave gaps.
+- [Archive writes](src/archive/cloud.ts) and the [Worker](worker/index.ts) run independently of delivery. The archive uses conditional object creation, digest verification, and retries with backoff. Each JSON record is limited to 2 MiB. The Worker has no deletion endpoint.
+
+## Development and testing
+
+- `pnpm test` covers conversations, attachments, archive boundaries, and structured data samples from three providers.
+- `pnpm typecheck` checks the extension and Worker. Git ignores generated environment types.
+- `pnpm exec playwright install chromium` installs the test browser. With OpenSSL available, run `pnpm build && pnpm e2e` to test the built MV3 extension in an isolated Chromium profile against local simulated sites with temporary HTTPS certificates and mock credentials.
+- `node worker/check.mjs` uses your real connection files to check remote authentication, checksums, idempotency, and reads. **It writes a fixed test object to the configured bucket.**
+
+See the [verification report in Chinese](VERIFICATION.md) for test results.
+
+## License
 
 Copyright (C) 2026 Tuxi.
 
-ask'em 扩展和归档 Worker 均采用 [GNU Affero General Public License v3.0](LICENSE)（`AGPL-3.0-only`）。如需单独的商业授权，请[联系作者](mailto:one77r@gmail.com)。
+The ask'em extension and archive Worker are licensed under the [GNU Affero General Public License v3.0](LICENSE) (`AGPL-3.0-only`). [Contact the author](mailto:one77r@gmail.com) for a separate commercial license.
