@@ -33,6 +33,9 @@ export const chatgpt: Site = {
       if (!key) return []
       const response = rows[i + 1]?.hasAttribute('data-chatgpt-assistant-response') ? rows[i + 1] : null
       const row = turn(key, node, response)
+      const bubble = node.querySelector<HTMLElement>('[data-user-message-bubble]')
+      if (bubble?.innerText.trim()) row.question = bubble.innerText
+      else row.question = row.question.replace(/^You said[：:]\s*/i, '')
       row.answer = row.answer.replace(/^ChatGPT (?:said|说)[：:]\s*/i, '')
       return [row]
     })

@@ -111,7 +111,7 @@ function cloud(s: Status) {
   const { paired, pending, failure } = s
   state.className = failure ? 'error' : paired ? 'paired' : 'off'
   state.textContent = [
-    paired ? t('paired') : t('archiveOff'),
+    paired ? (s.automatic ? t('paired') : t('enableArchive')) : t('archiveOff'),
     pending ? t('pending', pending) : '',
     failure && issueText(failure),
   ]

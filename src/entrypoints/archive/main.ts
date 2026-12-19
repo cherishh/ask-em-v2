@@ -1,4 +1,5 @@
 import { issueText, locale, setLanguage, t, type Key } from '../../i18n'
+import { thumbnailPermission } from '../../shared/thumbnail'
 import { archiveOrigin, permission, validToken } from '../../shared/endpoint'
 import { ask, type Status, type ArchiveStatus } from '../../shared/protocol'
 import { paletteFor } from '../../shared/palette'
@@ -13,6 +14,7 @@ const file = get<HTMLInputElement>('config')
 const endpoint = get<HTMLInputElement>('endpoint')
 const token = get<HTMLInputElement>('token')
 const error = get('error')
+const thumbnail = get<HTMLInputElement>('thumbnail')
 const theme = followTheme(document.documentElement)
 let current: Connection
 let busy = false
@@ -52,6 +54,9 @@ async function refresh() {
   ]
     .filter(Boolean)
     .join(' · ')
+  get('enable').hidden = s.automatic
+  get('thumbnails').hidden = !s.automatic
+  thumbnail.checked = await chrome.permissions.contains(thumbnailPermission)
   get('retry').hidden = !s.pending
   document.querySelector('main')!.hidden = false
 }
@@ -112,6 +117,32 @@ form.onsubmit = async (e) => {
     if (state.paired) await refresh()
   } finally {
     pending(false)
+  }
+}
+thumbnail.onchange = async () => {
+  error.textContent = ''
+  pending(true)
+  try {
+    if (thumbnail.checked) await chrome.permissions.request(thumbnailPermission)
+    else await chrome.permissions.remove(thumbnailPermission)
+  } catch {
+    error.textContent = t('permissionError')
+  } finally {
+    pending(false)
+    await refresh()
+  }
+}
+get('enable').onclick = async () => {
+  if (!current.destination || busy) return
+  pending(true)
+  error.textContent = ''
+  try {
+    await ask({ type: 'enableArchive', id: current.destination })
+  } catch {
+    error.textContent = t('archiveUpgrade')
+  } finally {
+    pending(false)
+    await refresh()
   }
 }
 get('disconnect').onclick = async () => {

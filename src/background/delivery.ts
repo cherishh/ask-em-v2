@@ -1,9 +1,9 @@
 import { log } from './log'
 import { reasonCode } from '../shared/log'
 import { db, type Attempt } from '../archive/store'
-import { flush } from '../archive/cloud'
+import { saveInputs } from '../archive/records'
 import { acceptFiles } from './files'
-import { findGroup, join, savePrompt } from './library'
+import { findGroup, join } from './library'
 import {
   availableTargets,
   home,
@@ -72,6 +72,11 @@ async function refreshPeers(group: Group, joinedTab: number) {
   }
 }
 
+// A local archive failure must never change a confirmed delivery or trigger a resend.
+function archiveFailure() {
+  void log({ event: 'archive_failure' })
+}
+
 const locks = new Set<string>()
 async function deliver(intent: Intent, a: Attempt, expected?: Thread): Promise<Result> {
   const store = await db
@@ -121,8 +126,10 @@ async function deliver(intent: Intent, a: Attempt, expected?: Thread): Promise<R
               (expected && !sameThread(expected, reply.thread))
             )
               return { outcome: 'uncertain', reason: '会话已切换' }
-            const updated = await join(a.group, reply.thread, reply.turn, a.destination)
-            await savePrompt(a.sourceTab, reply.thread, reply.turn, intent.payload)
+            const updated = await join(a.group, reply.thread, reply.turn)
+            await saveInputs(a.destination, a.sourceTab, reply.thread, reply.turn, intent.payload).catch(
+              archiveFailure,
+            )
             if (!expected && updated.activeAt) void refreshPeers(updated, tab.id).catch(() => {})
             await chrome.tabs
               .sendMessage(tab.id, { type: 'linked', turn: reply.turn, url: reply.thread.url })
@@ -156,7 +163,6 @@ export async function finish(a: Attempt, result: Result) {
   await (await db).put('attempts', a, a.id + ':' + a.provider)
   const notice: Notification = { type: 'notice', id: a.id, target: a.provider, result }
   await chrome.tabs.sendMessage(a.sourceTab, notice).catch(() => {})
-  void flush()
 }
 export async function submit(sourceTab: number, intent: Intent) {
   const { thread, payload } = intent
@@ -167,29 +173,24 @@ export async function submit(sourceTab: number, intent: Intent) {
   const targets = available.filter((p) => intent.targets.includes(p))
   const skipped = intent.targets.some((p) => !available.includes(p))
   const warning = skipped ? '未关联的站点已跳过' : undefined
-  if (!targets.length && !existingGroup) return warning ? { issue: warning } : undefined
-  const at = Date.now()
-  const group = await join(
-    existingGroup?.id ?? crypto.randomUUID(),
-    thread,
-    intent.turn,
-    intent.destination,
-    {
-      at,
-      targets,
-      create: intent.newChat && !existingGroup,
-    },
-  )
-  void chrome.tabs
-    .sendMessage(sourceTab, { type: 'linked', turn: intent.turn, url: thread.url })
-    .catch(() => {})
   try {
     await acceptFiles(sourceTab, payload)
   } catch (e) {
     intent.issue = message(e)
   }
-  await savePrompt(sourceTab, thread, intent.turn, payload, !!intent.issue)
-  void flush()
+  await saveInputs(intent.destination, sourceTab, thread, intent.turn, payload, !!intent.issue).catch(
+    archiveFailure,
+  )
+  if (!targets.length && !existingGroup) return warning ? { issue: warning } : undefined
+  const at = Date.now()
+  const group = await join(existingGroup?.id ?? crypto.randomUUID(), thread, intent.turn, {
+    at,
+    targets,
+    create: intent.newChat && !existingGroup,
+  })
+  void chrome.tabs
+    .sendMessage(sourceTab, { type: 'linked', turn: intent.turn, url: thread.url })
+    .catch(() => {})
   // Retain an independent task per target even when a sibling is slow.
   const store = await db
   void log({

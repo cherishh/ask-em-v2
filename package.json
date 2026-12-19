@@ -12,7 +12,7 @@
     "worker:types": "wrangler types --config worker/wrangler.jsonc worker/env.d.ts",
     "worker:dev": "wrangler dev --config worker/wrangler.jsonc",
     "e2e": "node tests/gemini-idle.mjs && node tests/background-list.mjs && node tests/browser.mjs",
-    "archive": "node worker/archive.mjs",
+    "archive": "node worker/restore.mjs",
     "archive:setup": "node worker/setup.mjs"
   },
   "dependencies": {

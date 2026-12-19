@@ -2,13 +2,25 @@ import { clearLogs, log, logSize, readLogs } from '../background/log'
 import { reasonCode } from '../shared/log'
 import { defineBackground } from 'wxt/utils/define-background'
 import { db } from '../archive/store'
-import { archiveHealth, flush, pair, progress, destination, disconnect } from '../archive/cloud'
-import { findGroup, finishing, linksChanged, saveTurn, saveMedia } from '../background/library'
+import { thumbnailPermission, thumbnailURL } from '../shared/thumbnail'
+import { bounded, maxBytes } from '../providers/bounded'
+import {
+  archiveHealth,
+  flush,
+  pair,
+  progress,
+  destination,
+  disconnect,
+  enableArchive,
+} from '../archive/cloud'
+import { findGroup, linksChanged } from '../background/library'
+import { saveMedia, saveTurn } from '../archive/records'
 import { changeRecent, openRecent, recent, refreshTitles, remember, watchTitles } from '../background/recent'
 import { finish, submit, switchTo } from '../background/delivery'
 import { stage, readChunk, cleanup } from '../background/files'
 import { showRewriteNote } from '../background/upgrade'
 import {
+  encode,
   siteMatches,
   identify,
   initial,
@@ -51,6 +63,10 @@ async function receive(req: Request, sender: chrome.runtime.MessageSender) {
       const dest = await destination()
       return { ...(await progress()), origin: dest?.origin }
     }
+    if (req.type === 'enableArchive') {
+      await enableArchive(req.id)
+      return refreshTabs()
+    }
     if (req.type === 'disconnect') {
       await disconnect(req.id, req.discard)
       return refreshTabs()
@@ -85,13 +101,11 @@ async function receive(req: Request, sender: chrome.runtime.MessageSender) {
         : undefined
     if (group && current) group = (await remember(current)) ?? group
     const { position, popupTheme } = await chrome.storage.local.get(['position', 'popupTheme'])
-    const remaining = prefs.enabled && req.thread ? await finishing(req.thread, group?.id) : undefined
     return {
       settings: prefs,
       position,
       palette: paletteFor(popupTheme),
       group,
-      finishing: remaining,
       ...(await progress()),
     }
   }
@@ -123,16 +137,39 @@ async function receive(req: Request, sender: chrome.runtime.MessageSender) {
     case 'submit':
       if (!sameThread(page.thread, req.intent.thread)) throw Error('来源会话已变更')
       return submit(tab, req.intent)
+    case 'thumbnail': {
+      const url = thumbnailURL(req.id)
+      if (!url || page.provider !== 'gemini' || !sameThread(page.thread, req.thread)) return
+      const dest = await destination()
+      if (
+        !dest?.automatic ||
+        req.destination !== dest.id ||
+        !(await chrome.permissions.contains(thumbnailPermission))
+      )
+        return
+      const res = await fetch(url, {
+        credentials: 'omit',
+        referrerPolicy: 'no-referrer',
+        redirect: 'error',
+        signal: AbortSignal.timeout(10000),
+      })
+      const mime = res.headers.get('content-type')?.split(';')[0]
+      if (
+        !res.ok ||
+        !res.body ||
+        !mime ||
+        !/^image\/(jpeg|png|webp|avif|gif)$/i.test(mime) ||
+        Number(res.headers.get('content-length')) >= maxBytes
+      )
+        return
+      const bytes = await bounded(res.body.getReader(), false)
+      if (bytes?.length && bytes.length < maxBytes) return { bytes: encode(bytes), mime }
+      return
+    }
     case 'archiveMedia':
-      if (!sameThread(page.thread, req.thread)) throw Error('会话已切换')
-      await saveMedia(tab, req)
-      void flush()
-      return
     case 'observed':
-      if (!sameThread(page.thread, req.thread)) return
-      await saveTurn(req.thread, req.turn, req.source)
-      void flush()
-      return
+      if (!sameThread(page.thread, req.thread)) throw Error('会话已切换')
+      return req.type === 'observed' ? saveTurn(req) : saveMedia(tab, req)
     case 'switch':
       void log({ event: 'switch_tab', provider: page.provider, targets: [req.target], trace: req.submitId })
       if (sameThread(page.thread, req.thread)) return switchTo(req.thread, req.target, tab, req.submitId)
@@ -167,6 +204,9 @@ async function recover() {
 }
 export default defineBackground(() => {
   watchTitles()
+  chrome.tabs.onActivated.addListener(({ tabId }) => {
+    void chrome.tabs.sendMessage(tabId, { type: 'activated' }).catch(() => {})
+  })
   linksChanged.addEventListener('change', () => void refreshTabs())
   archiveHealth.addEventListener('change', async () => {
     await refreshTabs({ type: 'archiveChanged', archive: await progress() })

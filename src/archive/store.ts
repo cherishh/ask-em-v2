@@ -1,7 +1,7 @@
 import { defaultLimit, parseLimit } from '../shared/retention'
-import { openDB, type DBSchema, type IDBPTransaction } from 'idb'
+import { openDB, unwrap, type DBSchema, type IDBPTransaction } from 'idb'
 import type { Group, Member, Result, Provider } from '../shared/model'
-export type Destination = { id: string; origin: string; token: string }
+export type Destination = { id: string; origin: string; token: string; automatic?: boolean }
 export interface Write {
   destination: string
   key: string
@@ -26,26 +26,15 @@ export interface Attempt {
 }
 interface Schema extends DBSchema {
   destination: { key: 'active'; value: Destination }
-  outbox: { key: string; value: Write }
+  outbox: { key: string; value: Write; indexes: { errors: string } }
   groups: { key: string; value: Group; indexes: { recent: number } }
   preferences: { key: 'recentEnabled' | 'recentLimit'; value: boolean | number }
   members: { key: string; value: Member; indexes: { group: string } }
-  captures: {
-    key: [string, string]
-    value: {
-      archive: string
-      expires: number
-      destination: string
-      at?: number
-      revisions?: Record<string, string>
-    }
-    indexes: { expires: number }
-  }
   attempts: { key: string; value: Attempt }
   files: { key: string; value: { bytes: Blob; created: number } }
 }
 
-export const libraryStores = ['groups', 'members', 'preferences', 'captures', 'destination'] as const
+export const libraryStores = ['groups', 'members', 'preferences'] as const
 type LibraryTransaction = IDBPTransaction<Schema, typeof libraryStores, 'readwrite'>
 
 export async function retention(tx: LibraryTransaction) {
@@ -56,7 +45,7 @@ export async function retention(tx: LibraryTransaction) {
 }
 
 // Delete both directions of a link in the same transaction as the preference
-// change or new submission. Pending transfers and exact-turn captures survive.
+// change or new submission. Delivery and the archive queue survive.
 export async function prune(tx: LibraryTransaction, keep: number, remove?: string) {
   const groups = tx.objectStore('groups')
   const members = tx.objectStore('members')
@@ -70,19 +59,18 @@ export async function prune(tx: LibraryTransaction, keep: number, remove?: strin
   return dropped.length
 }
 
-export const db = openDB<Schema>('askem-2', 4, {
+export const db = openDB<Schema>('askem-2', 5, {
   upgrade(store, oldVersion, _next, tx) {
     if (!oldVersion) {
       for (const name of ['outbox', 'groups', 'members', 'attempts', 'files'] as const)
         store.createObjectStore(name)
     }
-    // Legacy test queues have no destination identity. Never send them to a newly connected server.
+    tx.objectStore('outbox').createIndex('errors', 'error')
+    if (oldVersion >= 3) unwrap(store).deleteObjectStore('captures')
+    if (oldVersion === 4) return // Keep the destination and its pending writes.
     store.createObjectStore('destination')
     if (oldVersion) void tx.objectStore('outbox').clear()
-    if (oldVersion >= 3) {
-      void tx.objectStore('captures').clear()
-      return
-    }
+    if (oldVersion >= 3) return
     const groups = tx.objectStore('groups')
     if (oldVersion < 2) {
       groups.createIndex('recent', 'activeAt')
@@ -90,7 +78,6 @@ export const db = openDB<Schema>('askem-2', 4, {
     }
     const members = tx.objectStore('members')
     members.createIndex('group', 'group')
-    store.createObjectStore('captures').createIndex('expires', 'expires')
     if (!oldVersion) return
     // v2 kept hidden groups without activeAt. Never repopulate the user's list.
     void Promise.all([groups.getAll(), tx.objectStore('preferences').get('recentEnabled')]).then(

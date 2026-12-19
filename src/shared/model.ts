@@ -41,7 +41,7 @@ export function identify(raw: string): Page | undefined {
   if (!provider || u.searchParams.get('temporary-chat') === 'true' || u.hash) return
   const path = u.pathname.replace(/\/$/, '')
   const { blank, thread } = routes[provider]
-  const url = u.origin + u.pathname
+  const url = u.origin + (path || '/')
   if (blank.test(path)) return { provider, url }
   const id = thread.exec(path)?.[1]
   if (id) return { provider, url, thread: { provider, id, url } }
@@ -59,7 +59,14 @@ export type Part =
       slot?: string
     }
   | { type: 'code' | 'table' | 'math'; text: string; language?: string }
-export type Turn = { key: string; question: string; answer: string; parts: Part[]; busy: boolean }
+export type Turn = {
+  key: string
+  question: string
+  answer: string
+  parts: Part[]
+  busy: boolean
+  hasUploads?: boolean
+}
 export type Member = { group: string; thread: Thread; first: string }
 export type Group = {
   id: string
@@ -125,6 +132,9 @@ export const sha256 = async (data: string | ArrayBuffer) =>
   )
     .map((n) => n.toString(16).padStart(2, '0'))
     .join('')
+export const threadKey = (thread: Thread) =>
+  sha256(thread.provider + '|' + new URL(thread.url).pathname.replace(/\/$/, ''))
+
 export function encode(bytes: Uint8Array) {
   let s = ''
   for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode(...bytes.subarray(i, i + 8192))

@@ -52,6 +52,9 @@ export function editorText(e: HTMLElement) {
   }
   return e.innerText
 }
+// Keep DOM identity out of messages. A SPA can leave the outgoing transcript
+// mounted after updating the URL to a different conversation.
+export const turnElement = new WeakMap<Turn, HTMLElement>()
 export function turn(key: string, user: HTMLElement, response?: HTMLElement | HTMLElement[] | null): Turn {
   const parts: Part[] = []
   const blocks = Array.isArray(response) ? response : response ? [response] : []
@@ -61,6 +64,13 @@ export function turn(key: string, user: HTMLElement, response?: HTMLElement | HT
       response,
     ).slice(0, 100)) {
       const block = node.localName
+      if (
+        block === 'img' &&
+        node.matches(
+          'a[data-testid="chatgpt-citation"] img, [data-testid="favicon"] img, img[src*="/favicon" i], img[src*="faviconV2" i], [aria-hidden=true] img, img[aria-hidden=true], sources-carousel-inline img',
+        )
+      )
+        continue
       if (block === 'annotation' && node.closest('math')) continue
       if (['pre', 'table', 'math', 'annotation'].includes(block)) {
         const type = block === 'pre' ? 'code' : block === 'table' ? 'table' : 'math'
@@ -89,13 +99,24 @@ export function turn(key: string, user: HTMLElement, response?: HTMLElement | HT
       parts.push(part)
     }
   }
-  return {
+  const row: Turn = {
     key,
     question: user.innerText,
     answer: blocks.map((b) => b.innerText).join('\n\n'),
     parts,
-    busy: blocks.some((b) => !!b.querySelector('[aria-busy=true]')),
+    busy: blocks.some((b) => {
+      const active = '[aria-busy=true],[data-is-streaming=true],[data-message-streaming=true]'
+      return !!b.closest(active) || !!b.querySelector(active)
+    }),
   }
+  if (
+    user.querySelector(
+      '[data-testid="file-thumbnail"],[data-testid="attachment"],button.preview-image-button,uploader-file-preview',
+    )
+  )
+    row.hasUploads = true
+  turnElement.set(row, user)
+  return row
 }
 export interface Composer {
   ed: HTMLElement

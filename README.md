@@ -34,12 +34,11 @@ ask'em is a Chrome extension. You can send prompts and attachments without runni
 
 Open ask'em in the Chrome toolbar to see locally linked conversations. **Recent chats** sorts groups by the most recent confirmed prompt, including a follow-up sent to only one site. Click a site icon to switch to its tab or reopen its URL. Until the URL is known, ask'em can only look for the original new-chat tab. Clicking an icon here never resends a message. A blue outline indicates delivery in progress and **!** marks a site that needs attention.
 
-The **···** menu shows the same group title. ask'em uses the initiating site's title first, then another linked site's title, then the site name and time. Switching chats from a site's sidebar stops the previous group's updates from appearing in the current chat. Leaving before the site confirms your prompt can interrupt delivery. Reopening a linked chat may let ask'em capture missing messages.
+The **···** menu shows the same group title. ask'em uses the initiating site's title first, then another linked site's title, then the site name and time. Switching chats from a site's sidebar stops the previous group's updates from appearing in the current chat. Leaving before the site confirms your prompt can interrupt delivery. With automatic archiving enabled, reopening any supported chat can recover missing messages.
 
 - **Keep** defaults to 3 groups. Drag the slider to preview a limit from 1 to 99 and release to apply it. Scroll to see more than three rows. The least recently used groups drop off first.
 - Lowering the limit, removing a row with **×**, or switching off **Save recent chats** deletes the corresponding local links. Increasing the limit, turning history back on, reopening a chat, or updating a title won't restore them. When you upgrade from an older version, ask'em keeps only the groups that appeared in your previous list.
-- Unlinking leaves the original chats and existing R2 backups intact. The old chats lose cross-site follow-ups and future archiving. With history off, you can still send a new prompt to multiple sites and archive that exchange.
-- Removing a group does not cancel deliveries already in progress. For up to one hour after a prompt is confirmed, ask'em can still capture its reply. Titles and recent activity times stay out of diagnostic logs.
+- Removing a group ends cross-site follow-ups for those chats. In-flight deliveries continue. The original chats and existing backups stay intact. Removing links, changing the list limit and turning off recent chats have no effect on automatic archiving. Titles and recent activity times stay out of diagnostic logs.
 
 ### Customize the extension
 
@@ -86,12 +85,13 @@ Archiving is off by default. When disconnected, ask'em keeps only the local stat
 
 1. Enable R2 in your Cloudflare account. Use the deployment link above and configure separate write and read tokens. Alternatively, run `pnpm exec wrangler login` and `pnpm archive:setup` from the repository root to create a dedicated Worker, a private bucket, and both credentials.
 2. Open **Cloud archive** in the popup. Enter the server's HTTPS URL and write token, or import the generated `worker/writer.private.json`. Verify the address, click **Test & connect**, and grant access only to that host. Keep the read token and Cloudflare API keys out of the extension.
-3. Once connected, new prompts sent to multiple sites and new follow-ups in linked chats are eligible for backup. Your server receives prompts, replies and revisions, attachments, available generated content, and original chat URLs. Messages sent while disconnected are skipped. The browser stores the write credential. The command line uses a separate `worker/reader.private.json`. Credentials and backups have no additional application-level encryption.
-4. If a write fails, ask'em queues it for the current server. Before switching servers, retry until the queue is empty or confirm that you want to discard pending items when disconnecting. Disconnecting leaves existing backups intact. The fixed endpoint, credentials, and unbound pending writes from early test builds do not migrate.
+3. Once enabled, opening a supported conversation automatically checks and saves loaded messages, including single-site chats and older turns. Scrolling can reveal more turns to save. The extension never enumerates the sidebar or opens chats for archiving. Revisiting a tab after switching servers can upload its loaded history to the new server.
+4. To save supported Gemini search thumbnails, opt in under **Cloud archive** and allow access to `encrypted-tbn0.gstatic.com`. Requests omit cookies. Unavailable images remain references.
+5. The browser stores the write credential. The command line uses a separate `worker/reader.private.json`. Credentials and backups have no additional application-level encryption. If a write fails, ask'em queues it for the current server. Before switching servers, retry until the queue is empty or confirm that you want to discard pending items when disconnecting. Disconnecting leaves existing backups intact. The fixed endpoint, credentials, and unbound pending writes from early test builds do not migrate.
 
 ### Upgrade an existing archive
 
-Run `pnpm archive:setup` in the original checkout with your private configuration in place. This updates the Worker while keeping your bucket and credentials. Older Workers reject the v2 paths. Keep the connection and pending queue intact during the upgrade, then retry. Existing backups stay in place. Use `pnpm archive` to list legacy groups and `pnpm archive <group-id> --json` to read one.
+Run `pnpm archive:setup` in the original checkout with your private configuration in place. Reload the extension, open **Cloud archive**, select **Enable automatic archiving** to confirm the expanded scope, then refresh your chat tabs. Existing backups remain in your bucket. The v3 reader only reads v3 records.
 
 ### Restore and verify a conversation
 
@@ -108,18 +108,17 @@ Copy the desired row's `thread` hash into the command below in place of `THREAD_
 node worker/restore.mjs gemini THREAD_HASH ./my-export
 ```
 
-The restore tool uses read-only credentials. Open `index.html` to read the conversation offline, or load `conversation.json` for chronological user and assistant messages in plain text or Markdown. Files are in `assets/` and the original records and revisions are in `revisions.json`. The viewer displays artifact source as text to avoid running generated code. Keep the export private.
+The restore tool uses read-only credentials. Open `index.html` to read the conversation offline, or load `conversation.json` for reconstructed user and assistant messages in plain text or Markdown. Files are in `assets/` and the original records and revisions are in `revisions.json`. The viewer displays artifact source as text to avoid running generated code. Keep the export private.
 
-Each conversation lives under `v2/{provider}/{threadHash}/`. Every object's name is the SHA-256 digest of its bytes. That directory contains everything needed to restore the chat independently of other providers, local links, and browser state.
+Each conversation lives under `v3/{provider}/{threadHash}/`. Objects are named by the SHA-256 digest of their bytes. On each visit the extension checks the exact keys it can reconstruct and uploads only missing objects. Capture times live in object metadata so revisiting unchanged content does not produce new copies.
 
 | Directory | Contents |
 | --- | --- |
-| `prompts/` | Confirmed prompts, native message IDs, timestamps, and attachment references for each turn. |
-| `messages/` | Reply revisions from the page or structured data, including capture times, original text, code, tables, formulas, and links. |
-| `media/` | Each generated file's turn, position, name, type, digest, and capture method. |
-| `assets/` | Original bytes of user attachments and captured reply files, up to 25 MiB each. |
+| `turns/` | Question and reply snapshots, native IDs, observed predecessor, text, parts and streaming status. |
+| `media/` | Original input file references or assistant output references, linked to the native turn. |
+| `assets/` | Original files or captured image bytes, up to 25 MiB each. |
 
-The tool verifies record and file digests, reports known gaps, and exits with code 2 for an incomplete export. It cannot detect content that never loaded. Chat links between sites, recipient lists, and delivery results stay local. Restoring an archive does not recreate those links.
+The tool verifies record and file digests, reports known gaps, and exits with code 2 for an incomplete export. It sets `orderUncertain` when fragments cannot be reliably ordered. It cannot detect content that never loaded or recover unavailable original files. Chat links between sites, recipient lists, and delivery results stay local. Restoring an archive does not recreate those links.
 
 ## How it works and known limits
 

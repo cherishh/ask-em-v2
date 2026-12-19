@@ -35,6 +35,8 @@ const spki = createHash('sha256')
   .digest('base64')
 // Fake archive in the hermetic HTTPS server. No production key or account is used.
 const archive = new Map()
+const probes = []
+const writes = []
 const routingReads = []
 const credential = '7'.repeat(64)
 let blocked = true
@@ -48,7 +50,15 @@ async function cloud(req, res) {
     return
   }
   if (key === 'health') {
-    res.writeHead(204)
+    res.writeHead(204, { 'X-Archive-Version': '3' })
+    res.end()
+    return
+  }
+  if (req.method === 'HEAD') {
+    assert.match(key, /^v3\/[a-z]+\/[a-f0-9]{64}\/(turns|assets|media)\/[a-f0-9]{64}$/)
+    assert.equal(req.headers['x-content-sha256'], key.split('/').at(-1))
+    probes.push(key)
+    res.writeHead(archive.has(key) ? 204 : 404)
     res.end()
     return
   }
@@ -71,6 +81,9 @@ async function cloud(req, res) {
       res.end()
       return
     }
+    assert.equal(key.split('/').at(-1), req.headers['x-content-sha256'])
+    assert.match(req.headers['x-captured-at'], /^\d{13}$/)
+    writes.push(key)
     archive.set(key, body)
     res.writeHead(201)
     res.end()
@@ -83,9 +96,20 @@ async function cloud(req, res) {
   }
   res.end(archive.get(key))
 }
+const mapPNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+  'base64',
+)
 let simulateColdGemini = false
 const server = createServer({ key: readFileSync('tmp/e2e-files/local.key'), cert }, (req, res) => {
   if (req.headers.host?.includes('workers.dev')) return cloud(req, res)
+  if (req.headers.host === 'encrypted-tbn0.gstatic.com') {
+    assert.equal(req.url, '/images?q=tbn:ANd9GcTestImage1234&s')
+    assert.ok(!req.headers.authorization && !req.headers.cookie)
+    res.setHeader('Content-Type', 'image/png')
+    res.end(mapPNG)
+    return
+  }
   res.setHeader('Content-Type', 'text/html; charset=utf-8')
   if (req.headers.host === 'chat.deepseek.com' || req.headers.host === 'manus.im') {
     res.end(readFileSync('tests/extended.html', 'utf8'))
@@ -107,7 +131,12 @@ cpSync('.output/chrome-mv3', path, { recursive: true })
 const manifest = JSON.parse(readFileSync(path + '/manifest.json', 'utf8'))
 assert.deepEqual(manifest.optional_host_permissions, ['https://*/*'])
 assert.ok(manifest.host_permissions.every((p) => !p.includes('workers.dev')))
-manifest.host_permissions.push('https://fixture.workers.dev/*', 'https://second.workers.dev/*')
+assert.ok(manifest.host_permissions.every((p) => !p.includes('gstatic.com')))
+manifest.host_permissions.push(
+  'https://fixture.workers.dev/*',
+  'https://second.workers.dev/*',
+  'https://encrypted-tbn0.gstatic.com/*',
+)
 writeFileSync(path + '/manifest.json', JSON.stringify(manifest))
 const ctx = await chromium.launchPersistentContext('', {
   headless: true,
@@ -616,9 +645,9 @@ async function recentPrivacy(popup, art, song) {
   await button(source, 'claude').click()
   await send(source, 'one shot while disabled')
   const answers = (q) =>
-    [...archive].filter(([k, v]) => k.includes('/messages/') && JSON.parse(v).turn.question === q)
+    [...archive].filter(([k, v]) => k.includes('/turns/') && JSON.parse(v).turn.question === q)
   await check(() => answers('one shot while disabled').length === 2, 'one-shot answers not saved')
-  assert.equal(answers('private after unlink').length, 0)
+  await check(() => answers('private after unlink').length === 1, 'unlink incorrectly stopped archiving')
   assert.deepEqual(await read(), { members: [], saved: [], total: 0 })
   assert.equal(await button(source, 'claude').isDisabled(), true)
   await toggle.click()
@@ -651,7 +680,7 @@ async function removedInFlight(popup) {
   assert.ok(result.ok)
   await manus.evaluate(() => document.querySelector('#overlay').remove())
   const replies = () =>
-    [...archive].filter(([k, v]) => k.includes('/messages/') && JSON.parse(v).turn.question === question)
+    [...archive].filter(([k, v]) => k.includes('/turns/') && JSON.parse(v).turn.question === question)
   await check(() => replies().length === 2, 'late target failed to archive after unlink', 12000)
   assert.ok(replies().every(([, v]) => !('group' in JSON.parse(v))))
   assert.deepEqual(await recent(), [])
@@ -692,9 +721,9 @@ async function renamedClaudeImage(popup) {
   await send(source, query)
   const request = () =>
     [...archive]
-      .filter(([k]) => k.includes('/prompts/'))
+      .filter(([k]) => k.includes('/media/'))
       .map(([, b]) => JSON.parse(b))
-      .find((b) => b.thread.provider === 'claude' && b.payload.text === query)
+      .find((b) => b.thread.provider === 'claude' && b.payload?.text === query)
   await check(() => !!request(), 'no archive for Claude paste')
   assert.equal(request().missingAttachments, undefined, 'renamed preview was rejected')
   const [file] = request().payload.files
@@ -702,11 +731,11 @@ async function renamedClaudeImage(popup) {
   const root = [...archive.keys()]
     .find(
       (k) =>
-        k.startsWith('v2/claude/') &&
-        k.includes('/prompts/') &&
-        JSON.parse(archive.get(k)).payload.text === query,
+        k.startsWith('v3/claude/') &&
+        k.includes('/media/') &&
+        JSON.parse(archive.get(k)).payload?.text === query,
     )
-    .split('/prompts/')[0]
+    .split('/media/')[0]
   await check(() => archive.has(root + '/assets/' + file.sha), 'no archived original')
   assert.deepEqual(archive.get(root + '/assets/' + file.sha), png)
   const opened = () => pages().filter((p) => !before.has(p))
@@ -772,7 +801,7 @@ async function extendedSites(worker) {
   assert.deepEqual(await worker.evaluate(() => globalThis.switches), [])
   const replies = (q) =>
     [...archive]
-      .filter(([k]) => k.includes('/messages/'))
+      .filter(([k]) => k.includes('/turns/'))
       .map(([, v]) => JSON.parse(v))
       .filter((m) => m.turn.question === q && m.turn.answer === 'Answer')
   await check(() => replies('two destinations').length === 3, 'missing new site answers')
@@ -870,18 +899,18 @@ async function coldGemini(worker) {
   const records = (kind) =>
     [...archive].filter(([k]) => k.includes('/' + kind + '/')).map(([, v]) => JSON.parse(v))
   const answers = () =>
-    records('messages').filter((m) => m.turn.question === '6+7?' && m.turn.answer === 'Answer')
+    records('turns').filter((m) => m.turn.question === '6+7?' && m.turn.answer === 'Answer')
   await check(() => new Set(answers().map((m) => m.thread.provider)).size === 3, 'missing archived answer')
-  assert.ok(answers().every((m) => m.v === 2 && m.capturedAt && !('group' in m)))
+  assert.ok(answers().every((m) => m.v === 3 && !m.capturedAt && !('group' in m)))
   const prompts = [...archive].filter(
-    ([k, v]) => k.includes('/prompts/') && JSON.parse(v).payload.text === '6+7?',
+    ([k, v]) => k.includes('/media/') && JSON.parse(v).payload?.text === '6+7?',
   )
   assert.equal(prompts.length, 3)
   for (const [key, v] of prompts) {
     const prompt = JSON.parse(v)
     assert.ok(!('targets' in prompt) && !('id' in prompt.payload))
-    const root = key.split('/prompts/')[0]
-    assert.ok(root.startsWith('v2/' + prompt.thread.provider + '/'))
+    const root = key.split('/media/')[0]
+    assert.ok(root.startsWith('v3/' + prompt.thread.provider + '/'))
     assert.deepEqual(
       prompt.payload.files.map((f) => archive.get(root + '/assets/' + f.sha)?.length),
       [400000, 8],
@@ -902,6 +931,131 @@ async function coldGemini(worker) {
     'PASS cold Gemini, no tab switch, Claude to both targets, two attachments and three archived answers',
   )
 }
+async function standaloneArchive(popup) {
+  const recent = () =>
+    popup.evaluate(async () => (await chrome.runtime.sendMessage({ type: 'recent' })).value.groups)
+  const before = await recent()
+  const p = await ctx.newPage()
+  await p.goto('https://claude.ai/new')
+  await button(p, 'gemini').waitFor()
+  await send(p, 'solo files', true)
+  const items = (id, kind) =>
+    [...archive].filter(
+      ([key, bytes]) => key.includes('/' + kind + '/') && JSON.parse(bytes).thread.id === id,
+    )
+  const solo = (await sent(p))[0].id
+  await check(
+    () => items(solo, 'turns').length === 1 && items(solo, 'media').length === 1,
+    'missing single-site archive',
+  )
+  const [inputPath, input] = items(solo, 'media')[0]
+  const root = inputPath.split('/media/')[0]
+  const refs = JSON.parse(input).payload.files
+  assert.equal(refs.length, 2)
+  await check(
+    () => refs.every((f) => archive.get(root + '/assets/' + f.sha)?.length === f.size),
+    'missing original input files',
+  )
+  assert.deepEqual(await recent(), before, 'archive created a local group')
+  const url = 'https://gemini.google.com/app/loaded'
+  const earlier =
+    '<div id="first"><user-query>repeat</user-query><model-response>first</model-response></div>'
+  const later = '<div id="last"><user-query>repeat</user-query><model-response>last</model-response></div>'
+  const middle =
+    '<div id="middle"><user-query>middle</user-query><model-response>map<single-image><div><div><button><img alt="map" src="https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTestImage1234&s"></button></div></div></single-image></model-response></div>'
+  const turns = () => items('loaded', 'turns').map(([, bytes]) => JSON.parse(bytes))
+  const visit = async () => {
+    await p.goto(url)
+    await p.locator('#chat').evaluate((node, markup) => (node.innerHTML = markup), middle + later)
+  }
+  await visit()
+  await check(
+    () => turns().length === 2 && items('loaded', 'media').length === 1,
+    'failed to archive loaded history and map',
+  )
+  const [mediaKey, media] = items('loaded', 'media')[0]
+  const prefix = mediaKey.split('/media/')[0]
+  const asset = prefix + '/assets/' + JSON.parse(media).file.sha
+  await check(() => archive.has(asset), 'map bytes missing')
+  assert.equal(JSON.parse(media).via, 'download')
+  assert.deepEqual(archive.get(asset), mapPNG)
+  assert.ok(!JSON.stringify(turns()).includes('ANd9GcTestImage1234'))
+  assert.deepEqual(await sent(p), [])
+  await p.locator('#chat').evaluate((node, markup) => (node.innerHTML = markup), earlier + middle)
+  await check(() => turns().some((r) => r.turn.key === 'middle' && r.previous === 'first'), 'missed overlap')
+  assert.equal(new Set(turns().map((r) => r.turn.key)).size, 3)
+  const removed = items('loaded', 'turns').find(([, bytes]) => JSON.parse(bytes).turn.key === 'last')[0]
+  archive.delete(removed)
+  archive.delete(asset)
+  const start = writes.length
+  const checked = probes.length
+  await visit()
+  await check(() => archive.has(removed) && archive.has(asset), 'did not repair missing turn and image')
+  await wait(800)
+  assert.ok(probes.slice(checked).includes(mediaKey), 'did not verify previously archived media')
+  assert.deepEqual(
+    writes
+      .slice(start)
+      .filter((k) => k.startsWith(prefix))
+      .sort(),
+    [removed, asset].sort(),
+  )
+  const stable = writes.length
+  await visit()
+  await wait(1400)
+  assert.equal(
+    writes.slice(stable).filter((k) => k.startsWith(prefix)).length,
+    0,
+    'unchanged visit uploaded again',
+  )
+  // Leave stale DOM mounted for longer than the settling delay.
+  await p.evaluate(() => {
+    history.pushState({}, '', '/app/another')
+    document.title = 'Another'
+  })
+  await wait(1650)
+  assert.equal(items('another', 'turns').length, 0, 'old DOM crossed a thread switch')
+  await p
+    .locator('#chat')
+    .evaluate(
+      (node) =>
+        (node.innerHTML =
+          '<div id="q"><user-query>new question</user-query><model-response data-is-streaming="true">in progress</model-response></div>'),
+    )
+  await wait(900)
+  await p.locator('model-response').evaluate((node) => {
+    node.removeAttribute('data-is-streaming')
+    node.textContent = 'new complete'
+  })
+  await check(
+    () => items('another', 'turns').some(([, bytes]) => JSON.parse(bytes).turn.answer === 'new complete'),
+    'missing final reply',
+  )
+  assert.ok(
+    items('another', 'turns').every(([, bytes]) => JSON.parse(bytes).turn.question === 'new question'),
+  )
+  await p.goto('https://chatgpt.com/c/icons')
+  await p.locator('#chat').evaluate((node) => {
+    node.innerHTML =
+      '<div data-accepted-prompt-id="id">links</div><div data-chatgpt-assistant-response>text<a data-testid="chatgpt-citation" href="https://example.com/post?private=123"><img alt="logo"></a></div>'
+  })
+  await check(() => items('icons', 'turns').length === 1, 'missing ChatGPT answer')
+  const icons = JSON.parse(items('icons', 'turns')[0][1]).turn
+  assert.equal(icons.parts.length, 1)
+  assert.equal(icons.parts[0].href, 'https://example.com/post')
+  await p.goto('https://chatgpt.com/c/private?temporary-chat=true')
+  await p.locator('#chat').evaluate((node) => {
+    node.innerHTML =
+      '<div data-accepted-prompt-id="id">private</div><div data-chatgpt-assistant-response>hidden</div>'
+  })
+  await wait(1400)
+  assert.equal(items('private', 'turns').length, 0)
+  await p.close()
+  console.log(
+    'PASS standalone attachments, loaded history, overlap, repair and dedup, SPA isolation, final reply, citation icons, temporary chat',
+  )
+}
+
 async function archiveIsolation(popup) {
   const connection = async () =>
     popup.evaluate(async () => (await chrome.runtime.sendMessage({ type: 'archiveSettings' })).value)
@@ -930,6 +1084,7 @@ async function archiveIsolation(popup) {
   assert.equal((await connection()).pending, 0)
   blocked = false
   archive.clear()
+  await config.bringToFront()
   await config.locator('#endpoint').fill('https://second.workers.dev')
   await config.locator('#token').fill(credential)
   await config.locator('#submit').click()
@@ -940,12 +1095,13 @@ async function archiveIsolation(popup) {
   assert.equal(archive.size, 0, 'replayed earlier content to the new server')
   await send(off, 'after explicit opt-in')
   await check(
-    () => [...archive.keys()].some((k) => k.includes('/messages/')),
+    () => [...archive.values()].some((v) => v.toString().includes('after explicit opt-in')),
     'missing follow-up on second server',
   )
   const records = [...archive.values()].map((v) => v.toString()).join(' ')
   assert.ok(records.includes('after explicit opt-in'))
-  assert.ok(!records.includes('private while off') && !records.includes('queued for first server'))
+  assert.ok(records.includes('private while off'), 'loaded history should archive on next visit')
+  assert.ok(!records.includes('queued for first server'))
   assert.ok(![...archive.keys()].some((k) => k.includes('/assets/')))
   console.log('PASS disconnect with pending writes, attachment delivery while off, no cross-server replay')
 }
@@ -975,6 +1131,36 @@ try {
       console.log('setup error', await config.locator('#error').innerText())
       throw err
     })
+  // An already paired v2 connection cannot silently start saving single chats.
+  await worker.evaluate(async () => {
+    const db = await new Promise((resolve) => {
+      const request = indexedDB.open('askem-2')
+      request.onsuccess = () => resolve(request.result)
+    })
+    const tx = db.transaction('destination', 'readwrite')
+    const store = tx.objectStore('destination')
+    const req = store.get('active')
+    req.onsuccess = () => {
+      const old = req.result
+      delete old.automatic
+      store.put(old, 'active')
+    }
+    await new Promise((resolve) => (tx.oncomplete = resolve))
+    db.close()
+  })
+  await config.reload()
+  await config.locator('#enable').waitFor({ timeout: 5000 })
+  const optIn = await ctx.newPage()
+  await optIn.goto('https://chatgpt.com/c/optin')
+  await optIn.locator('#chat').evaluate((node) => {
+    node.innerHTML =
+      '<div data-accepted-prompt-id="x">pre-consent</div><div data-chatgpt-assistant-response>testing</div>'
+  })
+  await wait(1100)
+  assert.equal(probes.length, 0, 'unapproved scope was accessed')
+  await optIn.close()
+  await config.locator('#enable').click()
+  await config.locator('#enable').waitFor({ state: 'hidden', timeout: 4500 })
   await config.close()
   await popup.reload()
   await popup.getByText('已配对').waitFor({ timeout: 9000 })
@@ -996,6 +1182,7 @@ try {
   assert.equal(await solo.locator('#askem-2 .bar .toggle:disabled').count(), 4)
   await action(solo, '投递和归档').click()
   assert.match(await solo.locator('#askem-2 .panel').textContent(), /没有可同发的关联对话/)
+  await wait(1000)
   await solo.close()
   const source = await ctx.newPage()
   await source.goto('https://claude.ai/new')
@@ -1088,7 +1275,7 @@ try {
     const [jobs, attempts] = await Promise.all([all('outbox'), all('attempts')])
     return {
       assets: jobs.filter((j) => j.key.includes('/assets/')).length,
-      messages: jobs.filter((j) => j.key.includes('/messages/')).length,
+      messages: jobs.filter((j) => j.key.includes('/turns/')).length,
       attempts: attempts.map((x) => x.result?.outcome),
     }
   })
@@ -1108,10 +1295,10 @@ try {
   )
   await g.locator('#askem-2 .bar[data-state="idle"]').waitFor({ timeout: 5000 })
   assert.equal([...archive.keys()].filter((k) => k.includes('/assets/')).length, 6)
-  const messages = [...archive].filter(([k]) => k.includes('/messages/')).map(([, v]) => JSON.parse(v))
+  const messages = [...archive].filter(([k]) => k.includes('/turns/')).map(([, v]) => JSON.parse(v))
   assert.ok(messages.length >= 10)
   assert.equal(messages.filter((x) => x.turn.question === 'only on GPT').length, 1)
-  assert.equal(messages.filter((x) => x.turn.question.includes('unrelated')).length, 0)
+  assert.equal(messages.filter((x) => x.turn.question.includes('unrelated')).length, 1)
   assert.equal(messages.filter((x) => x.turn.question === 'reverse via Gemini').length, 3)
   // Export a real download and check that no content, labels, URLs or secrets are present.
   const exported = popup.waitForEvent('download', { timeout: 8000 })
@@ -1283,6 +1470,7 @@ try {
   await removedInFlight(popup)
   assert.deepEqual(routingReads, [])
   await renamedClaudeImage(popup)
+  await standaloneArchive(popup)
   await archiveIsolation(popup)
   assert.deepEqual(errors, [])
   console.log('PASS MV3 simulated sites', queue)

@@ -16,9 +16,11 @@ export function generatedImages(provider: 'chatgpt' | 'gemini', question: Elemen
   if (!question.matches('user-query')) return []
   const turn = question.parentElement
   if (!turn || turn.querySelectorAll('user-query').length !== 1) return []
-  return Array.from(turn.querySelectorAll<HTMLImageElement>('model-response generated-image img')).filter(
-    (img) => img.closest('model-response')?.parentElement === turn,
-  )
+  return Array.from(
+    turn.querySelectorAll<HTMLImageElement>(
+      'model-response generated-image img,model-response single-image img',
+    ),
+  ).filter((img) => img.closest('model-response')?.parentElement === turn)
 }
 
 type Snapshot =

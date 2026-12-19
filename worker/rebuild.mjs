@@ -1,21 +1,43 @@
 // Pure reconstruction. No browser, account, local extension DB, or sync state.
 import assert from 'node:assert/strict'
 
-const byTime = (a, b) => (a.capturedAt ?? a.at ?? 0) - (b.capturedAt ?? b.at ?? 0)
 function chooseAnswer(versions) {
-  const settled = versions.filter((x) => !x.turn.busy && x.turn.answer.trim())
-  const answers = settled.length ? settled : versions.filter((x) => x.turn.answer.trim())
-  // A page snapshot may follow the richer Markdown of the same answer.
-  // Keep every revision in the export, including later edits and partial streams.
-  return answers.filter((x) => x.source === 'network').at(-1) ?? answers.at(-1) ?? versions.at(-1)
+  const settled = versions.filter((x) => !x.turn.busy && (x.turn.answer.trim() || x.turn.parts.length))
+  const candidates = settled.length ? settled : versions
+  const page = candidates.filter((x) => x.source === 'page').at(-1)
+  const rich = candidates.filter((x) => x.source === 'network' && x.turn.answer.trim()).at(-1)
+  if (!page?.turn.answer.trim()) return rich ?? page ?? candidates.at(-1)
+  // A historical network answer must not hide a later page edit.
+  const plain = (s) => s.replace(/[^\p{L}\p{N}]/gu, '')
+  return rich && plain(rich.turn.answer).includes(plain(page.turn.answer)) ? rich : page
 }
+
+// Older turns may first appear after newer ones. Use observed order, not
+// upload time. If fragments never overlap, report the ambiguity on export.
+function orderTurns(turns) {
+  const remaining = new Map(turns)
+  const ordered = []
+  let uncertain = false
+  for (const row of remaining.values()) {
+    if (row.previous && !remaining.has(row.previous)) uncertain = true
+  }
+  while (remaining.size) {
+    const ready = [...remaining.values()].filter((row) => !remaining.has(row.previous))
+    if (ready.length !== 1) uncertain = true
+    const next = ready[0] ?? remaining.values().next().value
+    ordered.push(next)
+    remaining.delete(next.key)
+  }
+  return { ordered, uncertain }
+}
+
 export function reconstruct(records) {
   const thread = records[0]?.thread
   assert.ok(thread?.id, 'Empty conversation')
   const turns = new Map()
-  for (const r of [...records].sort(byTime)) {
+  for (const r of [...records].sort((a, b) => a.capturedAt - b.capturedAt)) {
     assert.ok(
-      r.v === 2 &&
+      r.v === 3 &&
         r.thread.provider === thread.provider &&
         r.thread.id === thread.id &&
         r.thread.url === thread.url,
@@ -23,14 +45,16 @@ export function reconstruct(records) {
     )
     const key = typeof r.turn === 'string' ? r.turn : r.turn.key
     assert.ok(typeof key === 'string' && key.length)
-    if (!turns.has(key)) turns.set(key, { key, at: r.at ?? r.capturedAt, versions: [], media: [] })
+    if (!turns.has(key)) turns.set(key, { key, at: r.capturedAt, versions: [], media: [] })
     const entry = turns.get(key)
+    if (r.previous) entry.previous = r.previous
     if (r.role === 'user') entry.prompt = r
     else if (r.file) entry.media.push(r)
     else entry.versions.push(r)
   }
   const messages = []
-  for (const { key, at, prompt, versions, media } of [...turns.values()].sort((a, b) => a.at - b.at)) {
+  const { ordered, uncertain } = orderTurns(turns)
+  for (const { key, at, prompt, versions, media } of ordered) {
     const cleaned =
       thread.provider === 'gemini'
         ? versions.map((v) => {
@@ -42,6 +66,7 @@ export function reconstruct(records) {
           })
         : versions
     const answer = chooseAnswer(cleaned)
+    const question = cleaned.filter((v) => v.turn.question?.trim()).at(-1)?.turn.question
     const files = new Map()
     for (const item of media) {
       const last = files.get(item.slot)
@@ -67,20 +92,19 @@ export function reconstruct(records) {
           (o) =>
             o.file.name === p.label ||
             (o.via === 'artifact' && p.label === 'Artifact') ||
-            o.slot === (p.slot ?? p.label) ||
-            (p.type === 'image' &&
-              !p.slot &&
-              o.file.mime.startsWith('image/') &&
-              !/^image-\d+$/.test(p.label)),
+            o.slot === (p.slot ?? p.label),
         ),
     )
     messages.push({
       key,
       at,
       role: 'user',
-      text: prompt?.payload.text ?? answer?.turn.question ?? '',
+      text: prompt?.payload.text ?? question ?? '',
+      incomplete: !prompt?.payload.files.length && !prompt?.payload.text && !question,
       files: prompt?.payload.files ?? [],
-      missingAttachments: prompt?.missingAttachments,
+      missingAttachments:
+        prompt?.missingAttachments ||
+        (!prompt?.payload.files.length && versions.some((v) => v.turn.hasUploads)),
     })
     messages.push({
       key,
@@ -92,10 +116,14 @@ export function reconstruct(records) {
       parts,
       files: outputs.map((o) => ({ ...o.file, via: o.via, width: o.width, height: o.height, slot: o.slot })),
       missing,
-      incomplete: (!answer?.turn.answer.trim() && !outputs.length) || !!answer?.turn.busy,
+      incomplete:
+        !answer ||
+        (!answer.turn.answer.trim() && !outputs.length) ||
+        !!answer.turn.busy ||
+        missing.length > 0,
     })
   }
-  return { v: 2, thread, messages }
+  return { v: 3, thread, messages, orderUncertain: uncertain }
 }
 const escape = (s) =>
   String(s).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')
@@ -162,6 +190,7 @@ export function render(conversation, assets) {
     "</title><style>body{margin:4vh auto;max-width:760px;padding:20px;background:#faf9f6;color:#25272a;font:16px/1.6 system-ui}header{font:28px Georgia;letter-spacing:-1px}article{border-top:1px solid #dad9d4;margin-top:24px;padding-top:24px}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:15px/1.7 ui-monospace,monospace}img,video,audio{display:block;max-width:100%;max-height:70vh;border-radius:12px;margin-bottom:10px}figure{margin:20px 0}small{color:#707171;margin-left:10px}a,summary{color:#295e85;cursor:pointer}.warn{color:#ad6114}</style><header>ask'em · " +
     escape(conversation.thread.provider) +
     '</header>' +
+    (conversation.orderUncertain ? '<p class="warn">Some turns could not be ordered reliably.</p>' : '') +
     content
   )
 }

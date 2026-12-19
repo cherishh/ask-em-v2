@@ -1,7 +1,7 @@
 import { it, expect } from 'vitest'
 import { assetName, reconstruct, render } from '../worker/rebuild.mjs'
 const thread = { id: 'abc', url: 'https://gemini.google.com/app/abc', provider: 'gemini' }
-const base = { v: 2, at: 123, thread }
+const base = { v: 3, capturedAt: 123, thread }
 const prompt = { ...base, role: 'user', turn: 'x', payload: { text: '<script>bad()</script>', files: [] } }
 const answer = {
   ...base,
@@ -38,10 +38,59 @@ it('restores ordered primary revisions and retains network Markdown over page co
     capturedAt,
   })
   const c = reconstruct([
-    version('page', 'copy', 131),
+    version('page', 'answer', 131),
     version('network', '**answer**', 130),
     version('network', 'partial', 132, true),
     prompt,
   ])
   expect(c.messages[1].text).toBe('**answer**')
+})
+
+function turn(key, previous, capturedAt, text = key) {
+  return {
+    ...base,
+    previous,
+    capturedAt,
+    source: 'page',
+    turn: { key, question: 'again', answer: text, parts: [], busy: false },
+  }
+}
+it('reassembles overlapping older pages, retaining one turn per native key', () => {
+  const tail = [turn('c', undefined, 1), turn('d', 'c', 2)]
+  const head = [turn('a', undefined, 3), turn('b', 'a', 4)]
+  expect(reconstruct([...head, ...tail]).orderUncertain).toBe(true)
+  expect(reconstruct([turn('b', 'missing', 1)]).orderUncertain).toBe(true)
+  const restored = reconstruct([...tail, ...head, turn('c', 'b', 5), turn('b', undefined, 6, 'edited')])
+  expect(restored.orderUncertain).toBe(false)
+  expect(restored.messages.filter((m) => m.role === 'assistant').map((m) => m.text)).toEqual([
+    'a',
+    'edited',
+    'c',
+    'd',
+  ])
+  expect(restored.messages.every((m) => !m.incomplete)).toBe(true)
+  expect(reconstruct([turn('a', 'b', 1), turn('b', 'a', 2)]).orderUncertain).toBe(true)
+})
+it('keeps unanswered prompts, flags streams and prefers a later page edit to stale Markdown', () => {
+  const pending = turn('a', undefined, 1, '')
+  expect(reconstruct([pending]).messages[0].text).toBe('again')
+  expect(reconstruct([pending]).messages[1].incomplete).toBe(true)
+  const streaming = turn('a', undefined, 2, 'writing')
+  streaming.turn.busy = true
+  expect(reconstruct([pending, streaming]).messages[1].incomplete).toBe(true)
+  const old = { ...turn('a', undefined, 3, '**old**'), source: 'network' }
+  const final = turn('a', undefined, 4, 'new')
+  expect(reconstruct([pending, streaming, old, final]).messages[1]).toMatchObject({
+    text: 'new',
+    incomplete: false,
+  })
+})
+it('reports a historical upload without recoverable originals', () => {
+  const row = turn('a', undefined, 1)
+  row.turn.hasUploads = true
+  expect(reconstruct([row]).messages[0].missingAttachments).toBe(true)
+  expect(
+    reconstruct([row, { ...prompt, turn: 'a', payload: { text: 'again', files: [media.file] } }]).messages[0]
+      .missingAttachments,
+  ).toBe(false)
 })

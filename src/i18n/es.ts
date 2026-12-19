@@ -30,7 +30,8 @@ export default {
   drag: 'Arrastrar la barra',
   custom: 'Personalizada',
   archive: 'Copia en la nube',
-  archiveHint: 'Guarda los chats sincronizados, los archivos adjuntos y las preguntas posteriores.',
+  archiveHint:
+    'Guarda automáticamente los chats abiertos, incluidos los de un solo sitio y el historial cargado.',
   connecting: 'Conectando…',
   retry: 'Reintentar',
   logs: 'Diagnóstico',
@@ -111,7 +112,7 @@ export default {
   retryQueue: 'Reintento pendiente · {value}',
   queue: 'En cola · {value}',
   queueEmpty: 'Cola vacía',
-  archiveHintFirst: 'Se guardará al sincronizar por primera vez',
+  archiveActive: 'Copia automática activada',
   pinError: 'No se pudo guardar la posición. Inténtalo de nuevo.',
   findTab: 'Revisa la pestaña de destino.',
   linkError: 'No se pueden comprobar los chats vinculados.',
@@ -157,11 +158,13 @@ export default {
   restart: 'Tarea interrumpida. Revisa la pestaña original.',
   refresh: 'Actualiza la página y vuelve a intentarlo.',
   unknown: 'Consulta los detalles en la pestaña original.',
+  geminiImages: 'Guardar miniaturas de búsqueda de Gemini',
+  enableArchive: 'Activar copia automática',
   archiveOff: 'Desactivada',
   manageArchive: 'Configurar copia en la nube',
   byos: 'Guarda tus chats en tu propia nube',
   disclosure:
-    'Una vez conectado, las nuevas preguntas sincronizadas, respuestas, archivos adjuntos y preguntas de seguimiento se guardarán en este servidor. Usa solo servidores de confianza.',
+    'Al activar la copia, se guardan en este servidor los chats que abras, incluso sin sincronizar, el historial cargado y los archivos adjuntos disponibles. Usa solo servidores de confianza.',
   endpoint: 'URL del servidor',
   writeToken: 'Token de escritura',
   connect: 'Probar y conectar',
@@ -175,6 +178,6 @@ export default {
   endpointError: 'Usa una URL HTTPS sin ruta, puerto ni parámetros.',
   writerError: 'Selecciona writer.private.json o introduce el token de escritura.',
   archiveUpgrade:
-    'Si usas un servidor de archivo antiguo, actualízalo para admitir v2 y vuelve a intentarlo. Mantén la conexión para conservar los elementos pendientes.',
+    'Actualiza tu servidor a v3 y vuelve a intentarlo. Se conservarán los elementos pendientes.',
   connectionError: 'Verifica la URL del servidor y el token de escritura.',
 } as const

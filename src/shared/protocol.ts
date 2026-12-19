@@ -32,6 +32,7 @@ export type Request =
   | { type: 'submit'; intent: Intent }
   | {
       type: 'archiveMedia'
+      destination: string
       thread: Thread
       turn: string
       id: string
@@ -41,7 +42,16 @@ export type Request =
       width?: number
       height?: number
     }
-  | { type: 'observed'; thread: Thread; turn: Turn; source: 'page' | 'network' }
+  | {
+      type: 'observed'
+      destination: string
+      thread: Thread
+      turn: Turn
+      previous?: string
+      source: 'page' | 'network'
+    }
+  | { type: 'enableArchive'; id: string }
+  | { type: 'thumbnail'; destination: string; thread: Thread; id: string }
   | { type: 'settings'; settings: Settings }
   | { type: 'pin'; point: Point }
   | { type: 'pair'; origin: string; token: string }
@@ -55,9 +65,16 @@ export type Request =
   | { type: 'openRecent'; group: string; target: Provider }
   | { type: 'diagnostic'; entry: Diagnostic }
   | { type: 'status' | 'flush' | 'logs' | 'clearLogs' }
-export type ArchiveStatus = { destination?: string; paired: boolean; pending: number; failure?: string }
+export type ArchiveStatus = {
+  automatic: boolean
+  destination?: string
+  paired: boolean
+  pending: number
+  failure?: string
+}
 export type Refresh =
   | { type: 'linked' }
+  | { type: 'activated' }
   | { type: 'archiveChanged'; archive: ArchiveStatus }
   | { type: 'paletteChanged'; palette: Palette }
   | { type: 'positionChanged'; position: Position }
@@ -66,7 +83,6 @@ export type Status = ArchiveStatus & {
   palette?: Palette
   position?: Position
   logCount?: number
-  finishing?: { turn: string; expires: number }[]
   group?: Group
   results?: Partial<Record<Provider, Result>>
 }

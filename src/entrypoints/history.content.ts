@@ -50,7 +50,7 @@ export default defineContentScript({
           url.searchParams.get('chat_session_id') === id)
       if (!target || Number(res.headers.get('content-length')) > maxBytes) return
       if (binary && !res.headers.get('content-type')?.includes('connect+proto')) return
-      // During a cold navigation allow the isolated script to verify membership.
+      // During a cold navigation allow the isolated script to verify the connection and current path.
       const reader = res.clone().body?.getReader()
       if (!reader) return
       if (!enabled || scope !== path) {

@@ -12,7 +12,7 @@ import {
 } from '../src/shared/model'
 import { newTurn } from '../src/content/delivery'
 import { resolveFiles, resolveSourceFiles } from '../src/content/files'
-import { eligible } from '../src/content/history'
+import { orderedTurns } from '../src/content/history'
 import { claudeFrame, matchClaude, geminiHistory, gptHistory } from '../src/providers/history'
 
 function row(key: string, question = 'test'): Turn {
@@ -89,11 +89,25 @@ describe('native submit evidence', () => {
     expect(newTurn([row('a'), row('b', 'You said: test')], baseline, 'test', 0)?.key).toBe('b')
     expect(newTurn([row('b', 'test.pdf\nPDF\ntest')], baseline, 'test', 1)?.key).toBe('b')
   })
-  it('never includes the history before the first broadcast', () => {
-    const rows = ['past', 'first', 'off', 'next'].map((x) => row(x))
-    expect(eligible(rows, new Set())).toEqual([])
-    expect(eligible(rows, new Set(['first', 'next']))).toEqual([rows[1], rows[3]])
-    expect(eligible(rows, new Set(['next']))).toEqual(rows.slice(3))
+  it('merges overlapping windows by native turn key, including repeated prompts', () => {
+    const prior = new Map<string, string>()
+    const frame = (...ids: string[]) =>
+      orderedTurns(
+        ids.map((id) => row(id)),
+        prior,
+      ).map(({ turn, previous }) => [turn.key, previous])
+    expect(frame('b', 'c', 'c')).toEqual([
+      ['b', undefined],
+      ['c', 'b'],
+    ])
+    expect(frame('a', 'b')).toEqual([
+      ['a', undefined],
+      ['b', 'a'],
+    ])
+    expect(frame('b', 'c')).toEqual([
+      ['b', 'a'],
+      ['c', 'b'],
+    ])
   })
 })
 

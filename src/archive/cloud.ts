@@ -1,3 +1,4 @@
+import { thumbnailPermission } from '../shared/thumbnail'
 import { log } from '../background/log'
 import { archiveOrigin, permission, validToken } from '../shared/endpoint'
 import { message, sha256 } from '../shared/model'
@@ -9,15 +10,18 @@ export async function destination() {
 }
 let controller: AbortController | undefined
 
-async function http(dest: Destination, write?: Write) {
+async function http(dest: Destination, method: 'GET' | 'HEAD' | 'PUT', write?: Write) {
   if (!(await chrome.permissions.contains(permission(dest.origin)))) throw Error('permission')
   const headers: Record<string, string> = { Authorization: 'Bearer ' + dest.token }
-  if (write) headers['X-Content-SHA256'] = write.sha
-  const timeout = AbortSignal.timeout(write ? 90000 : 10000)
+  if (write) {
+    headers['X-Content-SHA256'] = write.sha
+    headers['X-Captured-At'] = String(write.created)
+  }
+  const timeout = AbortSignal.timeout(method === 'PUT' ? 90000 : 10000)
   return fetch(dest.origin + '/' + (write?.key ?? 'health'), {
-    method: write ? 'PUT' : 'GET',
+    method,
     headers,
-    body: write?.body,
+    body: method === 'PUT' ? write?.body : undefined,
     redirect: 'error',
     cache: 'no-store',
     credentials: 'omit',
@@ -26,27 +30,40 @@ async function http(dest: Destination, write?: Write) {
   })
 }
 
+async function checkServer(dest: Destination) {
+  const response = await http(dest, 'GET')
+  if (response.status !== 204 || response.headers.get('X-Archive-Version') !== '3') throw Error('health')
+}
+
+// Earlier connections only authorized broadcasts. Keep the existing write token
+// private and require consent before uploading previously unlinked conversations.
+export async function enableArchive(id: string) {
+  const dest = await destination()
+  if (!dest || dest.id !== id) throw Error('changed')
+  await checkServer(dest)
+  const tx = (await db).transaction('destination', 'readwrite')
+  if ((await tx.store.get('active'))?.id !== id) throw Error('changed')
+  await tx.store.put({ ...dest, automatic: true }, 'active')
+  await tx.done
+}
+
 export async function pair(endpoint: string, token: string) {
   const origin = archiveOrigin(endpoint)
   if (!validToken(token)) throw Error('token')
-  const dest = { id: crypto.randomUUID(), origin, token }
-  const response = await http(dest)
-  if (response.status !== 204) throw Error('health')
+  const dest = { id: crypto.randomUUID(), origin, token, automatic: true }
+  await checkServer(dest)
   // Never replace another destination implicitly, even from a stale settings tab.
   await (await db).add('destination', dest, 'active')
 }
 export async function disconnect(id: string, discard: boolean) {
-  const tx = (await db).transaction(['destination', 'outbox', 'captures'], 'readwrite')
+  const tx = (await db).transaction(['destination', 'outbox'], 'readwrite')
   const current = await tx.objectStore('destination').get('active')
   if (!current || current.id !== id) throw Error('changed')
   if (!discard && (await tx.objectStore('outbox').count())) throw Error('pending')
   controller?.abort()
-  await Promise.all([
-    tx.objectStore('destination').clear(),
-    tx.objectStore('outbox').clear(),
-    tx.objectStore('captures').clear(),
-  ])
+  await Promise.all([tx.objectStore('destination').clear(), tx.objectStore('outbox').clear()])
   await tx.done
+  await chrome.permissions.remove(thumbnailPermission).catch(() => {})
   // Do not revoke required permissions if a user supplied a required site origin.
   if (!chrome.runtime.getManifest().host_permissions?.includes(current.origin + '/*'))
     await chrome.permissions.remove(permission(current.origin)).catch(() => {})
@@ -55,7 +72,8 @@ export async function disconnect(id: string, discard: boolean) {
 export async function enqueue(id: string | undefined, path: string, body: Blob, sha: string) {
   if (!id) return
   const tx = (await db).transaction(['destination', 'outbox'], 'readwrite')
-  if ((await tx.objectStore('destination').get('active'))?.id !== id) return
+  const active = await tx.objectStore('destination').get('active')
+  if (active?.id !== id || !active.automatic) throw Error('归档范围已变更')
   const queue = tx.objectStore('outbox')
   const old = await queue.get(path)
   if (!old)
@@ -67,25 +85,32 @@ export async function enqueue(id: string | undefined, path: string, body: Blob, 
   if (old && old.sha !== sha) throw Error('归档记录冲突')
 }
 export async function record(id: string, directory: string, value: object) {
-  const body = new Blob([JSON.stringify({ v: 2, ...value })], { type: 'application/json' })
+  const body = new Blob([JSON.stringify({ v: 3, ...value })], { type: 'application/json' })
   if (body.size > 2 * 1024 * 1024) throw Error('归档记录过大')
   const sha = await sha256(await body.arrayBuffer())
   await enqueue(id, directory + '/' + sha, body, sha)
 }
 let active: Promise<void> | undefined
 let again = false
+let forced = false
 export function flush(force = false): Promise<void> {
+  forced ||= force
   if (active) {
     again = true
     return active
   }
-  active = drain(force).finally(() => {
-    active = undefined
-    if (again) {
-      again = false
-      void flush()
+  active = (async () => {
+    try {
+      do {
+        again = false
+        const retryAll = forced
+        forced = false
+        await drain(retryAll)
+      } while (again)
+    } finally {
+      active = undefined
     }
-  })
+  })()
   return active
 }
 async function drain(force: boolean) {
@@ -98,13 +123,19 @@ async function drain(force: boolean) {
   const started = Date.now()
   let count = 0,
     failed = 0
-  for (const path of keys) {
-    if (abort.signal.aborted || Date.now() - started > 150000) break
+  // Keep a long conversation from serializing every round trip.
+  async function transfer(path: string) {
+    if (!dest || abort.signal.aborted) return
     const write = await store.get('outbox', path)
-    if (!write || write.destination !== dest.id || (!force && write.retry > Date.now())) continue
+    if (!write || write.destination !== dest.id || (!force && write.retry > Date.now())) return
     try {
-      const response = await http(dest, write)
-      if (!response.ok) throw Error('HTTP ' + response.status)
+      // Recheck on every visit, even after a successful upload. The writer
+      // can probe an exact content address, never list or read conversations.
+      const probe = write.key.startsWith('v3/') ? await http(dest, 'HEAD', write) : undefined
+      if (!probe || probe.status === 404) {
+        const response = await http(dest, 'PUT', write)
+        if (response.status !== 201 && response.status !== 204) throw Error('HTTP ' + response.status)
+      } else if (probe.status !== 204) throw Error('HTTP ' + probe.status)
       delete write.error
       count++
     } catch (e) {
@@ -128,6 +159,10 @@ async function drain(force: boolean) {
     else await queue.delete(path)
     await tx.done
   }
+  for (let i = 0; i < keys.length; i += 4) {
+    if (abort.signal.aborted || Date.now() - started > 150000) break
+    await Promise.all(keys.slice(i, i + 4).map(transfer))
+  }
   if (count || failed) {
     void log({ event: 'archive_write', count, failed, ms: Date.now() - started })
     archiveHealth.dispatchEvent(new Event('change'))
@@ -138,6 +173,6 @@ export async function progress() {
   const dest = await tx.objectStore('destination').get('active')
   const queue = tx.objectStore('outbox')
   const pending = await queue.count()
-  const items = await queue.getAll(undefined, 20)
-  return { paired: !!dest, destination: dest?.id, pending, failure: items.find((w) => w.error)?.error }
+  const failure = (await queue.index('errors').openKeyCursor())?.key
+  return { automatic: !!dest?.automatic, paired: !!dest, destination: dest?.id, pending, failure }
 }

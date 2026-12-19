@@ -53,8 +53,9 @@ export default defineContentScript({
     let route = '~',
       selected = false,
       queued = false,
+      deferred = false,
       privatePage = false
-    let finishing: NonNullable<Status['finishing']> = []
+    let lastScan = 0
     let hint: Provider | undefined
     const blocked = new Set<Provider>()
     let palette: Palette = defaultPalette
@@ -111,11 +112,21 @@ export default defineContentScript({
     })
     function draw() {
       document.dispatchEvent(
-        new CustomEvent('askem:archive', { detail: !!destination && prefs.enabled && !privatePage }),
+        new CustomEvent('askem:archive', {
+          detail: !!destination && loaded && prefs.enabled && !privatePage && !deferred,
+        }),
       )
       document.dispatchEvent(
         new CustomEvent('askem:scope', {
-          detail: destination && finishing.length && prefs.enabled && !privatePage ? location.pathname : '',
+          detail:
+            destination &&
+            loaded &&
+            prefs.enabled &&
+            !privatePage &&
+            !deferred &&
+            identify(location.href)?.thread
+              ? location.pathname
+              : '',
         }),
       )
       const available = availableTargets(provider, identify(location.href)?.thread, group)
@@ -161,9 +172,9 @@ export default defineContentScript({
           ? t('retryQueue', issueText(s.failure))
           : s.pending
             ? t('queue', s.pending)
-            : group
-              ? t('queueEmpty')
-              : t('archiveHintFirst')
+            : s.automatic
+              ? t('archiveActive')
+              : t('enableArchive')
     }
     let refreshing = 0
     async function refresh() {
@@ -186,9 +197,13 @@ export default defineContentScript({
           if (!pending.length) results = {}
         }
         group = s.group
-        if (destination !== s.destination) archive.clear(page.thread)
-        destination = s.destination
-        finishing = s.finishing ?? []
+        const next = s.automatic && prefs.enabled ? s.destination : undefined
+        if (destination !== next) {
+          // Pairing must not suddenly sweep previously open background tabs.
+          deferred = !!(next && loaded && page.thread)
+          archive.clear(next && !deferred ? page.thread : undefined)
+        }
+        destination = next
         updateArchive(s)
         if (!prefs.enabled) {
           if (provider === 'gemini') signalGeminiDelivery('stop')
@@ -209,6 +224,7 @@ export default defineContentScript({
       }
       draw()
       position()
+      scheduleArchive()
     }
     const resetFiles = listen(site, {
       allowed,
@@ -251,10 +267,20 @@ export default defineContentScript({
         void refresh()
       },
     })
-    function archiveScope() {
-      if (!destination) return
-      finishing = finishing.filter((t) => t.expires > Date.now())
-      if (finishing.length) return new Set(finishing.map((t) => t.turn))
+    function scan(force = false) {
+      if (!ctx.isValid || !loaded || !prefs.enabled || !destination || privatePage || deferred) return
+      const page = identify(location.href)
+      if (!page?.thread || route !== page.url || unsafePage()) return
+      lastScan = Date.now()
+      if (archive.sync(destination, page.thread, site.turns(), force)) scheduleArchive(400)
+    }
+    function scheduleArchive(delay = 250) {
+      if (queued || !ctx.isValid || !loaded || !destination || privatePage || deferred) return
+      queued = true
+      ctx.setTimeout(() => {
+        queued = false
+        scan()
+      }, delay)
     }
     function tick() {
       if (!ctx.isValid) return
@@ -268,7 +294,8 @@ export default defineContentScript({
         loaded = false
         selected = false
         group = undefined
-        finishing = []
+        destination = undefined
+        deferred = false
         targets = []
         results = {}
         notice = ''
@@ -277,22 +304,14 @@ export default defineContentScript({
         pending = []
         hint = undefined
         resetFiles(priv ? undefined : page?.thread)
-        archive.clear(page?.thread)
+        archive.clear()
+        document.dispatchEvent(new CustomEvent('askem:archive', { detail: false }))
         document.dispatchEvent(new CustomEvent('askem:scope', { detail: '' }))
         if (!priv) void refresh()
       }
       position()
-      if (!loaded || !prefs.enabled || !page?.thread || priv) return
-      if (destination && finishing.length && !queued) {
-        queued = true
-        setTimeout(() => {
-          queued = false
-          const thread = identify(location.href)?.thread
-          const scope = archiveScope()
-          if (thread && thread.id === page.thread?.id && scope && prefs.enabled && !unsafePage())
-            archive.sync(thread, site.turns(), scope)
-        }, 800)
-      }
+      // Fallback for silently loaded images, failed reads, and late page data.
+      if (page?.thread && Date.now() - lastScan >= 5000) scheduleArchive()
     }
     chrome.runtime.onMessage.addListener(
       (cmd: SendCommand | Notification | Obstruction | Refresh | { type: 'hello' }, sender, respond) => {
@@ -310,6 +329,11 @@ export default defineContentScript({
           else if (cmd.type === 'paletteChanged') palette = cmd.palette
           else placement = cmd.position
           if (loaded && prefs.enabled && !privatePage) draw()
+          respond(true)
+          return
+        }
+        if (cmd.type === 'activated') {
+          if (deferred || (loaded && destination)) resume()
           respond(true)
           return
         }
@@ -361,30 +385,51 @@ export default defineContentScript({
     })
     let lastUrl = ''
     const watch = new MutationObserver(() => {
-      if (lastUrl === location.href) return
-      lastUrl = location.href
-      tick()
+      if (lastUrl !== location.href) {
+        lastUrl = location.href
+        tick()
+      }
+      scheduleArchive()
     })
-    watch.observe(document, { subtree: true, childList: true })
+    watch.observe(document, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: ['aria-busy', 'data-is-streaming', 'data-message-streaming', 'src'],
+    })
+    document.addEventListener('askem:observed', () => scheduleArchive())
+    document.addEventListener(
+      'load',
+      (e) => {
+        if (e.target instanceof HTMLImageElement) scheduleArchive()
+      },
+      true,
+    )
     ctx.onInvalidated(() => {
       if (provider === 'gemini') signalGeminiDelivery('stop')
       watch.disconnect()
       bar.remove()
     })
     ctx.setInterval(tick, 1200)
-    document.addEventListener('visibilitychange', () => {
+    function resume() {
       if (!ctx.isValid) return
       tick()
-      if (!document.hidden) void refresh()
-      else snapshot()
-    })
-    function snapshot() {
-      const page = identify(location.href)
-      const scope = archiveScope()
-      if (ctx.isValid && scope && prefs.enabled && page?.thread && route === page.url && !unsafePage())
-        archive.sync(page.thread, site.turns(), scope, true)
+      if (deferred) {
+        deferred = false
+        archive.clear(identify(location.href)?.thread)
+      } else archive.recheck()
+      void refresh()
     }
-    window.addEventListener('pagehide', snapshot)
+    window.addEventListener('focus', (event) => {
+      if (event.isTrusted && deferred && !document.hidden) resume()
+    })
+    document.addEventListener('visibilitychange', (event) => {
+      if (!event.isTrusted) return
+      if (document.hidden) scan(true)
+      else resume()
+    })
+    window.addEventListener('pagehide', () => scan(true))
     tick()
   },
 })

@@ -1,10 +1,9 @@
 import { db, libraryStores, prune, retention, type Attempt } from '../archive/store'
 import { nativeTitle, originOf } from '../shared/conversations'
-import { identify, providers, sameThread, siteMatches, type Provider } from '../shared/model'
+import { identify, threadKey, providers, sameThread, siteMatches, type Provider } from '../shared/model'
 import type { RecentState } from '../shared/protocol'
 import { focus, openThread } from './delivery'
 import { parseLimit } from '../shared/retention'
-import { threadKey } from './library'
 
 // Match the current native URL, never the tab that originally delivered the message.
 // A single Gemini tab can visit several linked conversations without reloading.

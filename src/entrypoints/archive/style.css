@@ -74,7 +74,7 @@ form > label:not(.import) {
   font-weight: 500;
   margin-top: 16px;
 }
-input:not([type='file']) {
+input:not([type='file'], [type='checkbox']) {
   display: block;
   width: 100%;
   font: 14px var(--font);
@@ -103,6 +103,7 @@ button,
   font-weight: 500;
 }
 #submit,
+#enable,
 #retry {
   color: var(--surface);
   background: var(--ink);

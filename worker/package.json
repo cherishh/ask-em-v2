@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "setup": "node setup.mjs",
-    "archive": "node archive.mjs",
+    "archive": "node restore.mjs",
     "check": "node check.mjs",
     "deploy": "wrangler deploy"
   },

@@ -85,7 +85,11 @@ export function listen(site: Site, state: CaptureState) {
       if (c.button && !enabled(c.button)) return
     } else if (!enabled(c.button) || !c.button.contains(event.target as Node)) return
     const targets = state.targets()
-    if (!targets.length && !state.group()) {
+    const destination = state.destination()
+    const standalone = !targets.length && !state.group()
+    // Text comes directly from the native conversation. For a standalone
+    // upload, retain the trusted originals until a matching turn appears.
+    if (standalone && !(destination && (c.attachments.length || files.length))) {
       files = []
       return
     }
@@ -98,7 +102,6 @@ export function listen(site: Site, state: CaptureState) {
       issue = '附件与草稿不匹配，未同发'
       return []
     })
-    const destination = state.destination()
     const prior = new Set(site.turns().map((t) => t.key))
     const id = crypto.randomUUID()
     const started = Date.now()
@@ -147,7 +150,7 @@ export function listen(site: Site, state: CaptureState) {
           files: selected.length,
           reason: issue ? reasonCode(issue) : undefined,
         })
-        state.start(id, targets, !!selected.length)
+        if (!standalone) state.start(id, targets, !!selected.length)
         attempt.waiting = false
         const payload = {
           id,
@@ -162,10 +165,10 @@ export function listen(site: Site, state: CaptureState) {
           type: 'submit',
           intent: { destination, newChat: !page.thread, thread, turn: turn.key, targets, payload, issue },
         })
-        if (onSource()) state.update(result?.group, result?.issue)
+        if (!standalone && onSource()) state.update(result?.group, result?.issue)
       } catch (e) {
         report({ event: 'source_failed', trace: id, ms: Date.now() - started, reason: reasonCode(e) })
-        if (onSource()) state.update(undefined, e instanceof Error ? e.message : '未确认提交')
+        if (!standalone && onSource()) state.update(undefined, e instanceof Error ? e.message : '未确认提交')
       } finally {
         if (active === attempt) active = undefined
       }

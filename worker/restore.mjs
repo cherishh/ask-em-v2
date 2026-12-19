@@ -8,20 +8,19 @@ const [site, id, out] = process.argv.slice(2)
 const valid = /^(chatgpt|claude|gemini|deepseek|manus)$/
 if ((site && !valid.test(site)) || (id && (!/^[a-f0-9]{64}$/.test(id) || !out)) || process.argv.length > 5)
   throw Error('Usage: node worker/restore.mjs [provider [thread-hash new-directory]]')
-const prefix = ['v2', site, id].filter(Boolean).join('/') + '/'
+const prefix = ['v3', site, id].filter(Boolean).join('/') + '/'
 const keys = await list(prefix)
 for (const key of keys)
   assert.ok(
-    key.startsWith(prefix) &&
-      /^v2\/[a-z]+\/[a-f0-9]{64}\/(prompts|messages|assets|media)\/[a-f0-9]{64}$/.test(key),
+    key.startsWith(prefix) && /^v3\/[a-z]+\/[a-f0-9]{64}\/(turns|assets|media)\/[a-f0-9]{64}$/.test(key),
   )
 if (!id) {
   const rows = new Map()
   for (const key of keys) {
     const [, provider, thread, kind] = key.split('/')
     const k = provider + '/' + thread
-    if (!rows.has(k)) rows.set(k, { provider, thread, prompts: 0, messages: 0, media: 0, assets: 0 })
-    rows.get(k)[kind]++
+    if (!rows.has(k)) rows.set(k, { provider, thread, snapshots: 0, media: 0, assets: 0 })
+    rows.get(k)[kind === 'turns' ? 'snapshots' : kind]++
   }
   for (const info of rows.values()) console.log(JSON.stringify(info))
 } else {
@@ -68,7 +67,8 @@ if (!id) {
       files: assets.size,
       missing: missing.size,
       incomplete,
+      orderUncertain: conversation.orderUncertain,
     }),
   )
-  if (missing.size || incomplete) process.exitCode = 2
+  if (missing.size || incomplete || conversation.orderUncertain) process.exitCode = 2
 }

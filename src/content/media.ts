@@ -1,8 +1,10 @@
 import { captureImage, generatedImages } from '../archive/images'
 import { bounded } from '../providers/bounded'
 import { claudeHistory, type Download } from '../providers/outputs'
-import { fileLimit, sameThread, identify, type Thread, type Turn } from '../shared/model'
+import { thumbnailId } from '../shared/thumbnail'
+import { decode, fileLimit, sameThread, identify, type Thread, type Turn } from '../shared/model'
 import { ask } from '../shared/protocol'
+import { unsafePage } from '../providers/dom'
 import { stageFiles } from './files'
 import type { Extract } from './history'
 
@@ -80,10 +82,11 @@ export function mediaCollector() {
     }
     while (downloads.size > 150) downloads.delete(downloads.keys().next().value!)
   }
-  function scan(thread: Thread, turn: Turn, match?: Extract) {
+  function scan(destination: string, thread: Thread, turn: Turn, match?: Extract) {
     const key = turn.key
     const live = generation
-    const current = () => live === generation && sameThread(identify(location.href)?.thread, thread)
+    const current = () =>
+      live === generation && sameThread(identify(location.href)?.thread, thread) && !unsafePage()
     const submit = (slot: string, version: string, read: () => Promise<Material | undefined>) => {
       const tag = JSON.stringify([key, slot, version])
       let job = jobs.get(tag)
@@ -99,6 +102,7 @@ export function mediaCollector() {
         if (!current() || !file) return
         await ask({
           type: 'archiveMedia',
+          destination,
           thread,
           turn: key,
           id,
@@ -128,9 +132,31 @@ export function mediaCollector() {
             if (existing && existing.type === 'image') existing.slot = slot
             else turn.parts.push({ type: 'image', label: slot, slot, availability: 'reference' })
             if (!img.complete || !img.naturalWidth) return
-            submit(slot, img.currentSrc, async () => {
+            const src = img.currentSrc
+            submit(slot, src, async () => {
               const data = await captureImage(img)
-              if (data.source === 'missing' || generatedImages(provider, question)[index] !== img) return
+              const sameImage = () =>
+                current() && img.currentSrc === src && generatedImages(provider, question)[index] === img
+              if (!sameImage()) return
+              if (data.source === 'missing') {
+                const id = provider === 'gemini' && img.closest('single-image') && thumbnailId(src)
+                if (!id || data.reason !== 'unreadable') return
+                const result = await ask<{ bytes: string; mime: string } | undefined>({
+                  type: 'thumbnail',
+                  destination,
+                  thread,
+                  id,
+                })
+                if (!result || !sameImage()) return
+                const file = new File([decode(result.bytes)], slot + '.' + result.mime.split('/')[1], {
+                  type: result.mime,
+                })
+                const bitmap = await createImageBitmap(file)
+                const { width, height } = bitmap
+                bitmap.close()
+                if (!sameImage() || width !== img.naturalWidth || height !== img.naturalHeight) return
+                return { file, width, height, via: 'download' }
+              }
               const { width, height, source, bytes } = data
               return {
                 file: new File([bytes], slot + '.' + bytes.type.split('/')[1], { type: bytes.type }),
@@ -203,7 +229,7 @@ export function mediaCollector() {
       }
     }
   }
-  return { clear, scan, observe }
+  return { clear, scan, observe, recheck: () => jobs.clear() }
 }
 
 async function readPublished(thread: Thread, key: string) {

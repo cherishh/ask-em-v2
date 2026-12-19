@@ -17,17 +17,14 @@ export async function get(key) {
   })
   if (!res.ok) throw Error('Archive returned HTTP ' + res.status + ' on ' + key)
   const bytes = Buffer.from(await res.arrayBuffer())
-  if (!key.startsWith('list?'))
-    assert.equal(sha(bytes), res.headers.get('X-Content-SHA256'), 'Object checksum mismatch')
-  if (key.startsWith('v2/')) {
-    assert.equal(sha(bytes), key.split('/').pop(), 'Archive object does not match key')
-    if (key.includes('/assets/')) return bytes
-  }
-  if (key.startsWith('assets/')) {
-    assert.equal(key, 'assets/' + sha(bytes))
-    return bytes.length
-  }
-  return JSON.parse(bytes.toString('utf8'))
+  if (key.startsWith('list?')) return JSON.parse(bytes.toString('utf8'))
+  const digest = sha(bytes)
+  assert.equal(digest, res.headers.get('X-Content-SHA256'), 'Object checksum mismatch')
+  assert.equal(digest, key.split('/').pop(), 'Archive object does not match key')
+  if (key.includes('/assets/')) return bytes
+  const capturedAt = Number(res.headers.get('X-Captured-At'))
+  assert.ok(Number.isSafeInteger(capturedAt) && capturedAt > 0, 'Missing capture time')
+  return { ...JSON.parse(bytes.toString('utf8')), capturedAt }
 }
 export async function list(prefix) {
   const keys = []
