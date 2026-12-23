@@ -6,6 +6,11 @@ Ask the same question in **ChatGPT, Claude, Gemini, DeepSeek, and Manus**. Write
 
 ask'em is a Chrome extension. You can send prompts and attachments without running a server. If you want an independent copy of your conversations, you can [set up a private archive](#private-archive) on your own Cloudflare account. Each deployment is designed for one person.
 
+<p align="center">
+  <a href="docs/screenshots/liquid-glass-en-light.png"><img src="docs/screenshots/liquid-glass-en-light.png" width="47%" alt="ask'em floating toolbar and popup in Liquid Glass light mode" /></a>
+  <a href="docs/screenshots/liquid-glass-en-dark.png"><img src="docs/screenshots/liquid-glass-en-dark.png" width="47%" alt="ask'em floating toolbar and popup in Liquid Glass dark mode" /></a>
+</p>
+
 ## Send a prompt
 
 1. Open a regular chat on a supported site. Refresh tabs that were open when you installed or reloaded the extension. Keep the old ask'em extension disabled.

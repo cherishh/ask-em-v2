@@ -4,6 +4,11 @@
 
 在 ChatGPT、Claude、Gemini、DeepSeek、Manus 的原生网页向多家发同一条提问，各自在原标签页回答。Chrome 扩展负责收件人、投递和私有归档。每套部署按单人使用设计。
 
+<p align="center">
+  <a href="docs/screenshots/liquid-glass-zh-CN-light.png"><img src="docs/screenshots/liquid-glass-zh-CN-light.png" width="47%" alt="ask'em 液态玻璃浅色模式下的网页指示栏和扩展弹窗" /></a>
+  <a href="docs/screenshots/liquid-glass-zh-CN-dark.png"><img src="docs/screenshots/liquid-glass-zh-CN-dark.png" width="47%" alt="ask'em 液态玻璃深色模式下的网页指示栏和扩展弹窗" /></a>
+</p>
+
 ## 使用
 
 1. 在支持的普通聊天页面打开新会话或已有会话。安装或重载扩展之前就打开的标签页需要刷新。
