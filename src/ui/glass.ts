@@ -1,8 +1,8 @@
 import { el } from './controls'
 
-// Only the outer 4.5 CSS pixels refract. The two channels encode how far
-// to sample inward from the rounded edge, with 50% gray meaning no shift.
-function displacement(width: number, height: number, corner: number) {
+// R/G encode the sampling offset. A stationary rim leaves its center alone.
+// Keep the icon sharp in the center and bend it as the lens passes over it.
+function displacement(width: number, height: number, corner: number, lens: boolean) {
   const canvas = el('canvas')
   const w = (canvas.width = 2 * width)
   const h = (canvas.height = 2 * height)
@@ -15,7 +15,8 @@ function displacement(width: number, height: number, corner: number) {
     for (let x = 0; x < w; x++) {
       const dx = x + 0.5 - Math.min(w - radius, Math.max(radius, x + 0.5))
       const distance = Math.hypot(dx, dy)
-      const strength = Math.max(0, 1 - (radius - distance) / 9) ** 2
+      const edge = Math.max(0, 1 - (radius - distance) / (lens ? 13 : 9))
+      const strength = lens ? 0.68 * edge ** 2 : edge ** 2
       const scale = distance ? (126 * strength) / distance : 0
       const index = (y * w + x) * 4
       pixels.data[index] = 127.5 - dx * scale
@@ -27,7 +28,7 @@ function displacement(width: number, height: number, corner: number) {
   return canvas.toDataURL()
 }
 
-function bevel(surface: HTMLElement, signal: AbortSignal, id = 'askem-bevel') {
+function bevel(surface: HTMLElement, signal: AbortSignal, id = 'askem-bevel', lensHost?: HTMLElement) {
   const svg = new DOMParser().parseFromString(
     `<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" style="position:absolute">
       <filter id="${id}" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
@@ -39,7 +40,9 @@ function bevel(surface: HTMLElement, signal: AbortSignal, id = 'askem-bevel') {
   ).documentElement
   const filter = document.importNode(svg, true)
   const field = filter.querySelector('feImage')!
-  surface.before(filter)
+  // Keep SVG definitions outside the group of interactive controls.
+  const anchor = lensHost ?? surface
+  anchor.before(filter)
   // No animation loop. Regenerate only when the visible surface changes size.
   const resize = new ResizeObserver(() => {
     const { offsetWidth: width, offsetHeight: height } = surface
@@ -49,7 +52,12 @@ function bevel(surface: HTMLElement, signal: AbortSignal, id = 'askem-bevel') {
       (field.getAttribute('width') === String(width) && field.getAttribute('height') === String(height))
     )
       return
-    const map = displacement(width, height, parseFloat(getComputedStyle(surface).borderTopLeftRadius))
+    const map = displacement(
+      width,
+      height,
+      parseFloat(getComputedStyle(surface).borderTopLeftRadius),
+      !!lensHost,
+    )
     if (!map) return
     field.setAttribute('width', String(width))
     field.setAttribute('height', String(height))
@@ -62,6 +70,51 @@ function bevel(surface: HTMLElement, signal: AbortSignal, id = 'askem-bevel') {
     surface.style.removeProperty('--bevel')
     filter.remove()
   })
+}
+
+// Critically damped spring, evaluated exactly between frames. Retargeting
+// changes only the destination, so quick reversals keep their momentum.
+function slide(lens: HTMLElement, bubble: HTMLElement, signal: AbortSignal) {
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+  let x = 0
+  let velocity = 0
+  let target = 0
+  let last = 0
+  let frame = 0
+  function paint() {
+    lens.style.transform = 'translateX(' + x + 'px)'
+    const stretch = Math.min(Math.abs(velocity) / 5400, 0.24)
+    bubble.style.transform = 'scale(' + (1 + stretch) + ', ' + (1 - 0.46 * stretch) + ')'
+  }
+  function settle() {
+    cancelAnimationFrame(frame)
+    frame = velocity = 0
+    x = target
+    paint()
+  }
+  function step(now: number) {
+    const dt = Math.max(0, (now - last) / 1000)
+    last = now
+    const omega = 32
+    const decay = Math.exp(-omega * dt)
+    const offset = x - target
+    const slope = velocity + omega * offset
+    x = target + (offset + slope * dt) * decay
+    velocity = (velocity - omega * slope * dt) * decay
+    if (Math.abs(x - target) < 0.05 && Math.abs(velocity) < 2) return settle()
+    paint()
+    frame = requestAnimationFrame(step)
+  }
+  signal.addEventListener('abort', () => cancelAnimationFrame(frame))
+  reduced.addEventListener('change', settle, { signal })
+  return (left: number, animate: boolean) => {
+    target = left
+    if (!animate || reduced.matches) return settle()
+    if (!frame) {
+      last = performance.now()
+      frame = requestAnimationFrame(step)
+    }
+  }
 }
 
 export function glass(strip: HTMLElement, signal: AbortSignal) {
@@ -85,36 +138,25 @@ export function glass(strip: HTMLElement, signal: AbortSignal) {
     lens.remove()
   })
 
-  // Keep the lens alive when a selection redraws the buttons. Read positions
-  // from the actual layout so the same motion works in compact mode.
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+  bevel(bubble, signal, radios ? 'askem-mode-lens' : 'askem-button-lens', strip)
+  const move = slide(lens, bubble, signal)
   let previous: number | undefined
-  function aim(button: HTMLElement) {
+  function aim(button: HTMLElement, animate = true) {
     const x = button.offsetLeft
     if (x === previous) return
-    lens.classList.toggle('arrive', previous === undefined)
-    lens.style.transform = 'translateX(' + x + 'px)'
-    if (!reduced.matches && previous !== undefined) {
-      const stretch = Math.min(1.65, 1.29 + Math.abs(x - previous) / 350)
-      bubble.animate(
-        ['scale(1)', 'scale(' + stretch + ', .84)', 'scale(.93, 1.06)', 'scale(1)'].map((transform, i) => ({
-          transform,
-          offset: [0, 0.22, 0.6, 1][i],
-        })),
-        { duration: 320, easing: 'ease-out' },
-      )
-    }
+    move(x, animate && previous !== undefined)
     previous = x
   }
   function center() {
-    const button =
-      strip.querySelector<HTMLElement>(item + ':hover') ??
-      strip.querySelector<HTMLElement>(radios ? 'label:has(:focus-visible)' : 'button:focus-visible')
+    const focused = strip.querySelector<HTMLElement>(
+      radios ? 'label:has(:focus-visible)' : 'button:focus-visible',
+    )
+    const button = focused ?? strip.querySelector<HTMLElement>(item + ':hover')
     if (!button) {
       previous = undefined
       return
     }
-    aim(button)
+    aim(button, !focused)
     glint.style.transform = 'translateX(' + (button.offsetLeft + button.offsetWidth / 2) + 'px)'
   }
   strip.addEventListener(
@@ -128,6 +170,19 @@ export function glass(strip: HTMLElement, signal: AbortSignal) {
     },
     { signal },
   )
+  // A short tap still lifts the glass. :active keeps it up for longer presses.
+  let release = 0
+  strip.addEventListener(
+    'pointerdown',
+    (e) => {
+      if (e.button !== 0 || !(e.target as Element).closest(item)) return
+      lens.classList.add('lifted')
+      clearTimeout(release)
+      release = window.setTimeout(() => lens.classList.remove('lifted'), 220)
+    },
+    { signal },
+  )
+  signal.addEventListener('abort', () => clearTimeout(release))
   strip.addEventListener('pointerleave', center, { signal })
   strip.addEventListener('focusin', center, { signal })
   strip.addEventListener('focusout', center, { signal })
@@ -138,32 +193,6 @@ export function glass(strip: HTMLElement, signal: AbortSignal) {
     'pointerup',
     (e) => {
       if (!(e.target as Element).isConnected) center()
-    },
-    { signal },
-  )
-  strip.addEventListener(
-    'click',
-    (event) => {
-      if (!event.isTrusted || reduced.matches) return
-      const target = (event.target as Element).closest('button')
-      if (!target) return
-      // The trusted click handler may already have replaced the provider or shortcut.
-      const current = target.isConnected
-        ? target
-        : strip.querySelector(
-            target.dataset.provider ? '[data-provider="' + target.dataset.provider + '"]' : '.quick',
-          )
-      current
-        ?.querySelector('svg')
-        ?.animate(
-          [
-            { transform: 'scale(.86)' },
-            { transform: 'translateY(-1.5px) scale(1.21)', offset: 0.4 },
-            { transform: 'scale(1.02)', offset: 0.73 },
-            { transform: 'translateY(-1px) scale(1.09)' },
-          ],
-          { duration: 320, easing: 'ease-out' },
-        )
     },
     { signal },
   )

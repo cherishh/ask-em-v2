@@ -454,6 +454,11 @@ async function popupThemes(popup, page) {
     const b = await target.boundingBox()
     return Math.abs(a.x - b.x) < 0.1 && Math.abs(a.y - b.y) < 0.1
   }, 'popup lens misaligned')
+  await check(
+    () =>
+      lens.locator('span').evaluate((e) => getComputedStyle(e).backdropFilter.includes('#askem-button-lens')),
+    'missing refraction on moving lens',
+  )
   const pressed = await target.getAttribute('aria-pressed')
   await target.click()
   assert.notEqual(await target.getAttribute('aria-pressed'), pressed)
@@ -472,10 +477,20 @@ async function popupThemes(popup, page) {
     }, 'appearance lens missed ' + mode)
     assert.equal(await appearance.locator(':checked').inputValue(), selected)
   }
+  await popup.emulateMedia({ reducedMotion: 'reduce' })
+  await appearance.locator('input[value=auto]').hover()
+  assert.equal((await hover.boundingBox()).x, (await appearance.locator('input[value=auto]').boundingBox()).x)
+  assert.equal(await hover.evaluate((el) => el.getAnimations({ subtree: true }).length), 0)
+  await popup.emulateMedia({ reducedMotion: 'no-preference' })
   await trigger.hover()
   await check(() => hover.evaluate((el) => getComputedStyle(el).opacity === '0'), 'appearance lens stuck')
   await choose('经典')
-  assert.equal(await popup.locator('header svg, #askem-bevel, .lens, .light').count(), 0)
+  assert.equal(
+    await popup
+      .locator('header svg, #askem-bevel, #askem-mode-lens, #askem-button-lens, .lens, .light')
+      .count(),
+    0,
+  )
   assert.equal(await strip.evaluate((el) => getComputedStyle(el).backdropFilter), 'none')
   await choose('液态玻璃')
   console.log('PASS eight synchronized themes, shared glass lens, cleanup and persistence')

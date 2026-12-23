@@ -12,8 +12,9 @@
   --highlight: white;
   --wash: #ffffff97;
   --edge: #19192320;
-  --lit: #fff7;
-  background: rgb(255 255 255 / 59%);
+  --lit: #ffffffa6;
+  background-image: linear-gradient(156deg, #ffffff57, transparent 58%, #c4e9ff24);
+  background-color: rgb(255 255 255 / 59%);
   backdrop-filter: var(--bevel,) blur(var(--glass-blur, 1.9px)) saturate(125%);
   box-shadow:
     0 5px 13px #1413231c,
@@ -30,8 +31,9 @@
   --highlight: #fff4;
   --wash: #ffffff38;
   --edge: #ffffff26;
-  --lit: #fff1;
-  background: rgb(48 48 50 / 66%);
+  --lit: #ffffff20;
+  background-image: linear-gradient(162deg, #e1f7ff17, transparent 65%, #b7deff09);
+  background-color: rgb(48 48 50 / 66%);
 }
 .glass-strip button {
   z-index: 1;
@@ -49,7 +51,7 @@
   background: var(--lit);
 }
 .glass-strip button svg {
-  transition: transform 0.29s cubic-bezier(0.2, 1.65, 0.38, 1);
+  transition: transform 180ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 .light,
 .lens {
@@ -83,54 +85,70 @@
   top: 4px;
   width: 30px;
   height: 30px;
-  transition:
-    opacity 0.16s ease,
-    transform 0.31s cubic-bezier(0.21, 1.36, 0.36, 1);
-}
-.lens.arrive {
-  transition-property: opacity;
+  /* Keep this box aligned with the hit target. Only the glass projects
+     beyond its edges. It samples the controls underneath, never intercepts them. */
+  z-index: 2;
 }
 .lens span {
-  display: block;
-  width: 100%;
-  height: 100%;
-  border-radius: 50%;
-  background: linear-gradient(145deg, #ffffffe0, #ffffff50);
-  box-shadow:
-    inset 0.6px 0.9px 0.8px white,
-    inset -0.3px -0.6px 0.8px #fffa,
-    0 0.7px 1.5px #1421411a,
-    0 2px 5px #1b223919,
-    0 0 0 0.45px #46507020;
-  transition: scale 0.34s cubic-bezier(0.24, 1.65, 0.38, 1);
-}
-:host([data-appearance='dark']) .lens span,
-:root[data-appearance='dark'] .lens span {
+  position: absolute;
+  inset: -5px -7px;
+  border-radius: 999px;
+  backdrop-filter: var(--bevel,) saturate(132%);
   background:
-    radial-gradient(ellipse 82% 64% at 48% 0%, #ffffff1a, transparent 88%),
-    linear-gradient(160deg, #ffffff16, #ffffff0a 68%, #ffffff10);
+    radial-gradient(ellipse 55% 22% at 50% 0, light-dark(#acc6d452, #101b3385), transparent),
+    radial-gradient(ellipse 50% 18% at 50% 100%, light-dark(#86b3ce59, #bbdeff3d), transparent),
+    linear-gradient(153deg, #ffffff30, transparent 42%, #d7faff12);
   box-shadow:
-    inset 0 0.55px 0.7px #fffa,
-    inset 0.4px 0.15px 0.65px #ffffff34,
-    inset 0 -0.5px 0.85px #ffffff24,
-    0 1.6px 4px #0002;
+    0 0 0 0.6px light-dark(#2038464a, #dcf6ff6b),
+    inset 0.7px 1px 1px #fffe,
+    inset -0.6px -1px 1px #d2fbffbf,
+    inset 1.6px -0.7px 1.5px #ffb99750,
+    inset -1.3px 0.8px 1px #7395ff42,
+    inset 0 2px 4px #375a7721,
+    0 3px 5px light-dark(#20385226, #0004),
+    0 7px 13px #17294116;
 }
-:host(:not([data-dragging])) .glass-strip:has(button:enabled:is(:hover, :focus-visible)) :is(.lens, .light),
-:root .glass-strip:has(button:enabled:is(:hover, :focus-visible)) :is(.lens, .light) {
+:host(:not([data-dragging])) .glass-strip:has(button:enabled:focus-visible) :is(.lens, .light),
+:root .glass-strip:has(button:enabled:focus-visible) :is(.lens, .light) {
   opacity: 1;
 }
-@media (prefers-reduced-motion: no-preference) {
-  :host(:not([data-dragging])) .glass-strip button:enabled:is(:hover, :focus-visible) svg,
-  :root .glass-strip button:enabled:is(:hover, :focus-visible) svg {
-    transform: translateY(-1px) scale(1.09);
+@media (hover: hover) and (pointer: fine) {
+  :host(:not([data-dragging])) .glass-strip:has(button:enabled:hover) :is(.lens, .light),
+  :root .glass-strip:has(button:enabled:hover) :is(.lens, .light) {
+    opacity: 1;
   }
-  :host(:not([data-dragging])) .glass-strip button:enabled:active svg,
-  :root .glass-strip button:enabled:active svg {
-    transform: scale(0.86);
-    transition: transform 70ms ease-out;
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .lens span {
+    scale: 0.82;
+    transition: scale 220ms cubic-bezier(0.21, 1.36, 0.36, 1);
   }
-  .glass-strip:has(button:enabled:active) .lens span {
-    scale: 0.86 0.77;
-    transition: scale 90ms ease-out;
+  :is(.glass-strip, #appearance):has(:enabled:hover) .lens span {
+    scale: 1;
+  }
+  :is(.glass-strip, #appearance):has(:enabled:hover) .lens.lifted span,
+  :is(.glass-strip, #appearance):has(:enabled:active) .lens span {
+    scale: 1.12;
+    transition-duration: 120ms;
+  }
+  .glass-strip button:enabled:hover svg {
+    transform: scale(1.1);
+  }
+  .glass-strip button:enabled:active svg {
+    transform: scale(0.94);
+    transition-duration: 100ms;
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .glass-strip,
+  :host([data-palette='glass']) .panel,
+  .lens span {
+    backdrop-filter: none;
+  }
+  :host([data-palette='glass']) :is(.panel, .glass-strip) {
+    background: light-dark(#f7fafc, #232b34);
+  }
+  .lens span {
+    background: none;
   }
 }
