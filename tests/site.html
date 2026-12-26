@@ -139,6 +139,7 @@
           pending.remove()
         }
         if (window.sent.length === 1) history.pushState({}, '', (g ? '/c/' : m ? '/app/' : '/chat/') + id)
+        if (window.delayFirstTurn) await new Promise((resolve) => (window.paintTurn = resolve))
         const chat = document.querySelector('#chat')
         const safe = window.renderedQuestion ?? q.replaceAll('&', '&amp;').replaceAll('<', '&lt;')
         chat.insertAdjacentHTML(

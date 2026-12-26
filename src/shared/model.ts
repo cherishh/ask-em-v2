@@ -35,6 +35,19 @@ const routes: Record<Provider, { blank: RegExp; thread: RegExp }> = {
 export type Thread = { provider: Provider; id: string; url: string }
 export type Page = { provider: Provider; thread?: Thread; url: string }
 
+// ChatGPT briefly uses a percent-encoded placeholder before the first real
+// conversation ID. Never treat it as a thread, a destination or an archive key.
+export function isChatGPTTransition(raw: string) {
+  const u = new URL(raw)
+  return (
+    u.origin === 'https://chatgpt.com' &&
+    !u.hash &&
+    !u.searchParams.has('temporary-chat') &&
+    !u.searchParams.has('incognito') &&
+    /^\/c\/local-chatgpt(?:%3a|:)[\w-]+\/?$/i.test(u.pathname)
+  )
+}
+
 export function identify(raw: string): Page | undefined {
   const u = new URL(raw)
   const provider = providerAt(u.origin)

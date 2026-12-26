@@ -5,6 +5,7 @@ import { identify, norm, sameThread, type Group, type Provider, type Thread } fr
 import { ask } from '../shared/protocol'
 import { editorText, enabled, unsafePage, type Site } from '../providers/dom'
 import { until } from './delivery'
+import { promptText } from './prompt'
 import { resolveSourceFiles, stageFiles } from './files'
 
 export interface CaptureState {
@@ -105,7 +106,7 @@ export function listen(site: Site, state: CaptureState) {
       files = []
       return
     }
-    const text = editorText(c.ed)
+    const text = promptText(c.ed)
     let issue: string | undefined
     if (!c.attachments.length && (files.length || c.root.classList.contains('with-file-preview')))
       issue = '无法确定当前附件，未同发'
@@ -199,8 +200,11 @@ export function listen(site: Site, state: CaptureState) {
   }
   document.addEventListener('keydown', capture, true)
   document.addEventListener('click', capture, true)
-  return (next?: Thread) => {
+  return (next?: Thread, transitioning = false) => {
     files = []
+    // Only a first send can cross a provisional URL. Confirmation still
+    // requires a recognized thread, an empty composer and a new user turn.
+    if (transitioning && active?.waiting && !active.thread) return
     // A first send assigns the blank editor its native thread. All other
     // navigations retire the old UI callback, including a later trip back.
     if (active && next && !active.thread) active.thread = next

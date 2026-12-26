@@ -857,6 +857,103 @@ async function extendedSites(worker) {
     'PASS background DeepSeek and Manus, modal waiting and recovery, reverse follow-ups, two attachments, archive',
   )
 }
+async function chatgptFirstTurn(popup) {
+  await ctx.addInitScript(() => {
+    if (location.hostname === 'claude.ai') window.delayFirstTurn = true
+  })
+  const source = await ctx.newPage()
+  await source.goto('https://chatgpt.com/')
+  await button(source, 'claude').click()
+  const previous = new Set(pages())
+  await source.locator('button[type=submit]').evaluate((submit) => {
+    submit.onclick = () => {
+      // ChatGPT mounts the accepted prompt before it assigns the permanent URL.
+      history.replaceState({}, '', '/c/local-chatgpt%3A12345678-1234-1234-1234-123456789abc')
+      document.querySelector('[role=textbox]').replaceChildren()
+      document.querySelector('#chat').innerHTML = '<div data-accepted-prompt-id="one">first</div>'
+    }
+  })
+  await send(source, 'first')
+  const opened = () => pages().filter((p) => !previous.has(p))
+  await wait(650)
+  assert.equal(opened().length, 0, 'dispatched on a provisional URL')
+  await source.evaluate(() => {
+    history.replaceState({}, '', '/c/permanent')
+    document.querySelector('#chat').append(document.createElement('div'))
+  })
+  await check(() => opened().length === 1, 'lost first ChatGPT send during URL replacement', 3000)
+  const [target] = opened()
+  await target.waitForFunction(() => !!window.paintTurn, null, { polling: 100, timeout: 6000 })
+  const logs = async () => {
+    const { value } = await popup.evaluate(() => chrome.runtime.sendMessage({ type: 'logs' }))
+    const trace = value.filter((e) => e.event === 'dispatch' && e.provider === 'chatgpt').at(-1).trace
+    return value.filter((e) => e.trace === trace)
+  }
+  await check(async () => (await logs()).some((e) => e.event === 'turn_pending'), 'missing pending state')
+  if (process.env.ASKEM_SLOW_TEST) await wait(47000)
+  assert.ok(!(await logs()).some((e) => e.event === 'result'), 'empty editor alone cannot confirm delivery')
+  await target.evaluate(() => window.paintTurn())
+  await source.locator('#askem-2 .bar[data-state=success]').waitFor({ timeout: 5000 })
+  assert.equal(opened().length, 1)
+  assert.deepEqual(
+    (await sent(target)).map((s) => s.q),
+    ['first'],
+  )
+  assert.equal((await logs()).filter((e) => e.event === 'submit_click').length, 1)
+  console.log('PASS first ChatGPT send waits for permanent conversation URL')
+}
+async function richListDrafts() {
+  // The list is already structured in the editor before submission, unlike
+  // the plain drafts that are reformatted only in the transcript below.
+  for (const [url, target, html, expected] of [
+    [
+      'https://claude.ai/new',
+      'chatgpt',
+      '<ol><li>first</li><li>second</li></ol><ul><li>point</li></ul>',
+      '1. first\n2. second\n• point',
+    ],
+    [
+      'https://chatgpt.com/',
+      'claude',
+      '<p>Before</p><ol start="3"><li><p>one <strong>word</strong></p><ul><li><p>nested</p></li></ul></li>' +
+        '<li value="8"><p>next</p></li></ol><p>After</p>',
+      'Before\n3. one word\n  • nested\n8. next\nAfter',
+    ],
+    [
+      'https://gemini.google.com/app',
+      'chatgpt',
+      '<ol><li data-list="ordered">A</li><li class="ql-indent-1" data-list="bullet">B</li>' +
+        '<li data-list="ordered">C</li></ol><p>• literal</p>',
+      '1. A\n  • B\n2. C\n• literal',
+    ],
+    [
+      'https://claude.ai/new',
+      'deepseek',
+      '<p>Steps</p><p><br></p><ol reversed><li><p>A</p><p hidden>hidden</p></li><li>B</li></ol>' +
+        '<ul><li hidden>hidden</li><li>Done</li></ul>',
+      'Steps\n\n2. A\n1. B\n• Done',
+    ],
+  ]) {
+    const source = await ctx.newPage()
+    await source.goto(url)
+    await button(source, target).click()
+    const previous = new Set(pages())
+    const editor = source.locator('[role=textbox]')
+    await editor.evaluate((ed, html) => {
+      ed.innerHTML = html
+      ed.dispatchEvent(new InputEvent('input', { bubbles: true }))
+    }, html)
+    await editor.press('Enter')
+    await source.locator('#askem-2 .bar[data-state=success]').waitFor({ timeout: 8000 })
+    const opened = pages().filter((p) => !previous.has(p))
+    assert.equal(opened.length, 1)
+    assert.deepEqual(
+      (await sent(opened[0])).map((s) => s.q.replaceAll('\u00a0', ' ')),
+      [expected],
+    )
+  }
+  console.log('PASS rich list markers, nested items and surrounding paragraphs in outgoing drafts')
+}
 async function sourceConfirmation() {
   for (const [url, question, rendered] of [
     [
@@ -1569,6 +1666,8 @@ try {
   await standaloneArchive(popup)
   await archiveIsolation(popup)
   await sourceConfirmation()
+  await richListDrafts()
+  await chatgptFirstTurn(popup)
   assert.deepEqual(errors, [])
   console.log('PASS MV3 simulated sites', queue)
 } catch (err) {

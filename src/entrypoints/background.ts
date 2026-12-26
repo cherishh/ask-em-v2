@@ -24,6 +24,7 @@ import {
   siteMatches,
   identify,
   initial,
+  isChatGPTTransition,
   message,
   providers,
   sameThread,
@@ -91,8 +92,28 @@ async function receive(req: Request, sender: chrome.runtime.MessageSender) {
   // MessageSender.url can be the document's original URL after history.pushState.
   const current = tab ? await chrome.tabs.get(tab) : undefined
   const raw = current?.url
-  const page = raw && sender.url && new URL(raw).origin === new URL(sender.url).origin && identify(raw)
-  if (!tab || !page || sender.frameId !== 0 || sender.tab?.incognito) throw Error('当前页面不支持')
+  if (
+    !tab ||
+    !raw ||
+    !sender.url ||
+    new URL(raw).origin !== new URL(sender.url).origin ||
+    sender.frameId !== 0 ||
+    sender.tab?.incognito
+  )
+    throw Error('当前页面不支持')
+  const page = identify(raw)
+  if (!page) {
+    // The tab can change URL while a source diagnostic is in transit.
+    // Keep the diagnostic without granting any other request on this route.
+    if (
+      req.type === 'diagnostic' &&
+      (req.entry.event === 'submit_intent' || req.entry.event === 'source_failed') &&
+      isChatGPTTransition(raw) &&
+      (await settings()).enabled
+    )
+      return log({ ...req.entry, provider: 'chatgpt' })
+    throw Error('当前页面不支持')
+  }
   const prefs = await settings()
   if (req.type === 'context') {
     let group =

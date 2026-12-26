@@ -6,6 +6,7 @@ import {
   availableTargets,
   identify,
   initial,
+  isChatGPTTransition,
   providerAt,
   siteMatches,
   type Group,
@@ -285,7 +286,8 @@ export default defineContentScript({
     function tick() {
       if (!ctx.isValid) return
       const page = identify(location.href)
-      const next = page?.url ?? ''
+      const transitioning = !page && isChatGPTTransition(location.href) && !unsafePage()
+      const next = page?.url ?? (transitioning ? location.pathname : '')
       const priv = !page || unsafePage()
       if (route !== next || privatePage !== priv) {
         refreshing++
@@ -303,7 +305,7 @@ export default defineContentScript({
         latest = ''
         pending = []
         hint = undefined
-        resetFiles(priv ? undefined : page?.thread)
+        resetFiles(priv ? undefined : page?.thread, transitioning)
         archive.clear()
         document.dispatchEvent(new CustomEvent('askem:archive', { detail: false }))
         document.dispatchEvent(new CustomEvent('askem:scope', { detail: '' }))

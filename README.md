@@ -20,6 +20,8 @@ ask'em is a Chrome extension. You can send prompts and attachments without runni
 
 **Follow-ups go only to the current tab by default.** Hover over the checked bookmark to preview your last selection, then click to reuse it. In an existing chat you can select only sites already linked to that conversation. Unlinked sites appear dimmed. To include a new site, start a new chat.
 
+Prompts travel as plain text. Lists in the editor keep their structure through numbers, bullets and indentation. Each site controls fonts, colors and spacing.
+
 ### Delivery status
 
 | Indicator | What it means |
@@ -133,7 +135,7 @@ The tool verifies record and file digests, reports known gaps, and exits with co
 - [Prompt capture](src/content/capture.ts) saves the draft and file handles when you press Enter or click Send. It waits for the source composer to clear and exactly one new user message to appear at the end of the conversation. It forwards the captured draft even if the site reformats the message. Editing the draft while confirmation is pending cancels that attempt. A site can still reject a message after displaying it.
 - [File transfer](src/content/files.ts) sends verified files in chunks. Limits are 25 MiB per file and 50 MiB per prompt. Sites can impose lower limits.
 - [Claude](src/providers/claude.ts) may rename pasted screenshots. If names don't match, ask'em compares the size and SHA-256 of the local preview on the same attachment card with the captured originals. Only a unique match can be sent or archived. The preview itself is never sent as an attachment.
-- [Delivery in the destination tab](src/content/delivery.ts) waits for an editable, empty composer, usable upload controls, matching previews, and the site's Send button. Gemini also needs a selected model because its first editor may be temporary. After clicking Send, ask'em checks for up to 45 seconds, or 120 seconds if Gemini shows a pending message. Confirmation requires both a chat URL and a matching new message. ask'em clicks only once and preserves existing drafts. Duplicate names, cloud file references, ambiguous previews, pastes converted to attachments, or unavailable file bytes can cause the whole prompt to be skipped.
+- [Delivery in the destination tab](src/content/delivery.ts) waits for an editable, empty composer, usable upload controls, matching previews, and the site's Send button. Gemini also needs a selected model because its first editor may be temporary. After clicking Send, ask'em checks for up to 45 seconds, or 120 seconds if Gemini shows a pending message or a new background chat clears the draft before rendering the message. Confirmation requires both a chat URL and a matching new message. ask'em clicks only once and preserves existing drafts. Duplicate names, cloud file references, ambiguous previews, pastes converted to attachments, or unavailable file bytes can cause the whole prompt to be skipped.
 - [Background delivery](src/background/delivery.ts) locates linked chats and sends to destinations in parallel. Only one delivery runs per group and destination at a time. State is saved before a send command. After an extension restart, timed-out tasks are marked for review or as unsent. Tasks and transfer files normally expire after an hour. The link index and pending archive writes live in IndexedDB. Confirmed writes leave the queue.
 
 ### Background tabs

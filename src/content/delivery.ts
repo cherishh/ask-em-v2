@@ -197,14 +197,21 @@ export async function deliver(site: Site, cmd: SendCommand, active: () => boolea
       () => {
         const page = identify(location.href)
         if (!page || page.provider !== provider || unsafePage()) return
-        if (!seenPending && site.hasPendingTurn?.()) {
+        if (page.thread) {
+          if (expected && !sameThread(expected, page.thread)) throw Error('会话已变更')
+          const turn = newTurn(site.turns(), prior, payload.text, files.length)
+          if (turn) return { outcome: 'confirmed', thread: page.thread, turn: turn.key }
+        }
+        // A new background tab can clear the editor long before it paints
+        // the transcript. Give it more time, never a second click.
+        const draft = !seenPending && !expected && site.composer()
+        if (
+          !seenPending &&
+          (site.hasPendingTurn?.() || (draft && !norm(editorText(draft.ed)) && !draft.attachments.length))
+        ) {
           seenPending = true
           report({ event: 'turn_pending', ...timing() })
         }
-        if (!page.thread) return
-        if (expected && !sameThread(expected, page.thread)) throw Error('会话已变更')
-        const turn = newTurn(site.turns(), prior, payload.text, files.length)
-        if (turn) return { outcome: 'confirmed', thread: page.thread, turn: turn.key }
       },
       // A pending request is evidence of progress, never sufficient for confirmation.
       () => (seenPending ? 120000 : 45000),

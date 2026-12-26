@@ -3,6 +3,7 @@ import { gzipSync, strToU8 } from 'fflate'
 import {
   availableTargets,
   identify,
+  isChatGPTTransition,
   type Group,
   sameThread,
   decode,
@@ -43,6 +44,24 @@ describe('broadcast destinations', () => {
 })
 
 describe('native submit evidence', () => {
+  it('waits only on ChatGPT local IDs and never resolves them as threads', () => {
+    const local = 'https://chatgpt.com/c/local-chatgpt%3A1234-abcd'
+    for (const url of [local, local.replace('%3A', ':')]) {
+      expect(isChatGPTTransition(url)).toBe(true)
+      expect(identify(url)).toBeUndefined()
+    }
+    for (const url of [
+      local + '?temporary-chat=true',
+      local + '?incognito',
+      local + '#preview',
+      local + '/other',
+      local.replace('chatgpt.com', 'claude.ai'),
+      local.replace('local-chatgpt', 'unrelated'),
+      local.replace('%3A', '%2F'),
+      'https://chatgpt.com/c/real-id',
+    ])
+      expect(isChatGPTTransition(url)).toBe(false)
+  })
   it('ignores other sites, workspaces, previews and temporary pages', () => {
     for (const url of [
       'https://chatgpt.com.evil.test/c/test',
