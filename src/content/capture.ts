@@ -4,7 +4,7 @@ import { reasonCode } from '../shared/log'
 import { identify, norm, sameThread, type Group, type Provider, type Thread } from '../shared/model'
 import { ask } from '../shared/protocol'
 import { editorText, enabled, unsafePage, type Site } from '../providers/dom'
-import { newTurn, until } from './delivery'
+import { until } from './delivery'
 import { resolveSourceFiles, stageFiles } from './files'
 
 export interface CaptureState {
@@ -18,7 +18,7 @@ export interface CaptureState {
 export function listen(site: Site, state: CaptureState) {
   let files: File[] = []
   const pasted = new WeakSet<File>()
-  let active: { thread?: Thread; waiting: boolean } | undefined
+  let active: { thread?: Thread; waiting: boolean; edited: boolean } | undefined
   function remember(event: Event) {
     if (!event.isTrusted || !state.allowed() || unsafePage()) return
     const c = site.composer()
@@ -41,6 +41,18 @@ export function listen(site: Site, state: CaptureState) {
     }
   }
   for (const event of ['paste', 'drop', 'change']) document.addEventListener(event, remember, true)
+  // A real edit after an ignored Enter retires the old draft. A later send
+  // must capture the new text even if the original confirmation is pending.
+  document.addEventListener(
+    'input',
+    (event) => {
+      if (active?.waiting && event.isTrusted && site.composer()?.ed.contains(event.target as Node)) {
+        active.edited = true
+        active = undefined
+      }
+    },
+    true,
+  )
   // Clear detached File objects once the user explicitly removes the last preview.
   document.addEventListener(
     'click',
@@ -88,7 +100,7 @@ export function listen(site: Site, state: CaptureState) {
     const destination = state.destination()
     const standalone = !targets.length && !state.group()
     // Text comes directly from the native conversation. For a standalone
-    // upload, retain the trusted originals until a matching turn appears.
+    // upload, retain the trusted originals until the submission is confirmed.
     if (standalone && !(destination && (c.attachments.length || files.length))) {
       files = []
       return
@@ -114,7 +126,7 @@ export function listen(site: Site, state: CaptureState) {
       pastedFiles: files.filter((file) => pasted.has(file)).length,
       existing: !!page.thread,
     })
-    const attempt = { thread: page.thread, waiting: true }
+    const attempt = { thread: page.thread, waiting: true, edited: false }
     active = attempt
     const onSource = () => {
       const here = identify(location.href)
@@ -134,8 +146,14 @@ export function listen(site: Site, state: CaptureState) {
             if (!current?.thread || current.provider !== page.provider || unsafePage()) return
             attempt.thread ??= current.thread
             if (!sameThread(current.thread, attempt.thread)) throw Error('已离开原会话')
-            const turn = newTurn(site.turns(), prior, text, c.attachments.length)
-            if (turn) return { thread: current.thread, turn }
+            // The provider can reformat the question. Confirm the submit by
+            // observing an empty live composer and one new turn at the end.
+            const composer = site.composer()
+            if (!composer || norm(editorText(composer.ed)) || composer.attachments.length) return
+            const turns = site.turns()
+            const last = turns.at(-1)
+            if (last && !prior.has(last.key) && turns.slice(0, -1).every((t) => prior.has(t.key)))
+              return { thread: current.thread, turn: last.key }
           },
           () => (site.hasPendingTurn?.() ? 120000 : 35000),
           '未确认原页提交，未同发',
@@ -163,11 +181,16 @@ export function listen(site: Site, state: CaptureState) {
         if (unsafePage() || !sameThread(identify(location.href)?.thread, thread)) throw Error('已离开原会话')
         const result = await ask<{ group?: Group; issue?: string } | undefined>({
           type: 'submit',
-          intent: { destination, newChat: !page.thread, thread, turn: turn.key, targets, payload, issue },
+          intent: { destination, newChat: !page.thread, thread, turn, targets, payload, issue },
         })
         if (!standalone && onSource()) state.update(result?.group, result?.issue)
       } catch (e) {
-        report({ event: 'source_failed', trace: id, ms: Date.now() - started, reason: reasonCode(e) })
+        report({
+          event: 'source_failed',
+          trace: id,
+          ms: Date.now() - started,
+          reason: attempt.edited ? 'interrupted' : reasonCode(e),
+        })
         if (!standalone && onSource()) state.update(undefined, e instanceof Error ? e.message : '未确认提交')
       } finally {
         if (active === attempt) active = undefined

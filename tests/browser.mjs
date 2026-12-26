@@ -857,6 +857,87 @@ async function extendedSites(worker) {
     'PASS background DeepSeek and Manus, modal waiting and recovery, reverse follow-ups, two attachments, archive',
   )
 }
+async function sourceConfirmation() {
+  for (const [url, question, rendered] of [
+    [
+      'https://gemini.google.com/app',
+      'Compare these\n- first\n* second\nExplain why',
+      '<p class="query-text-line">Compare these</p><ul><li>first</li><li>second</li></ul><p class="query-text-line">Explain why</p>',
+    ],
+    ['https://claude.ai/new', '1. first\n2. second', '<ol><li>first</li><li>second</li></ol>'],
+  ]) {
+    const previous = new Set(pages())
+    const source = await ctx.newPage()
+    await source.goto(url)
+    await button(source, 'chatgpt').click()
+    const gemini = url.includes('gemini')
+    if (gemini) await button(source, 'claude').click()
+    await source.evaluate((html) => (window.renderedQuestion = html), rendered)
+    if (gemini) await send(source, question)
+    else {
+      await source.locator('[role=textbox]').fill(question)
+      await source.locator('button[type=submit]').click()
+    }
+    await source.locator('#askem-2 .bar[data-state=success]').waitFor({ timeout: 8000 })
+    const tabs = pages().filter((p) => !previous.has(p))
+    assert.deepEqual(
+      tabs.map((p) => new URL(p.url()).hostname).sort(),
+      gemini ? ['chatgpt.com', 'claude.ai', 'gemini.google.com'] : ['chatgpt.com', 'claude.ai'],
+    )
+    for (const tab of tabs)
+      assert.deepEqual(
+        (await sent(tab)).map((s) => s.q),
+        [question],
+      )
+  }
+  console.log('PASS original drafts sent once despite Gemini bullets and Claude ordered lists')
+
+  const source = await ctx.newPage()
+  await source.goto('https://claude.ai/new')
+  await button(source, 'chatgpt').click()
+  const previous = new Set(pages())
+  await source.locator('button[type=submit]').evaluate((send) => {
+    // First Enter is ignored. The retry renders the turn before clearing the editor.
+    send.onclick = () => {
+      send.onclick = () => {
+        history.pushState({}, '', '/chat/retry')
+        document.querySelector('#chat').innerHTML =
+          '<div data-turn-key="retry"><div data-testid="user-message">edited draft</div></div>'
+      }
+    }
+  })
+  await send(source, 'abandoned draft')
+  await send(source, 'edited draft')
+  const noDelivery = async () => {
+    await wait(650)
+    assert.deepEqual(
+      pages().filter((p) => !previous.has(p)),
+      [],
+    )
+  }
+  await noDelivery()
+  await source.evaluate(() => {
+    document.querySelector('[role=textbox]').replaceChildren()
+    document.querySelector('#chat').replaceChildren()
+  })
+  await noDelivery()
+  const chat = source.locator('#chat')
+  await chat.evaluate((el) => {
+    el.innerHTML = ['old', 'retry']
+      .map((id) => '<div data-turn-key="' + id + '"><div data-testid="user-message">formatted</div></div>')
+      .join('')
+  })
+  await noDelivery()
+  await chat.evaluate((el) => el.firstElementChild.remove())
+  await source.locator('#askem-2 .bar[data-state=success]').waitFor({ timeout: 8000 })
+  const targets = pages().filter((p) => !previous.has(p))
+  assert.equal(targets.length, 1)
+  assert.deepEqual(
+    (await sent(targets[0])).map((s) => s.q),
+    ['edited draft'],
+  )
+  console.log('PASS source edit cancels stale draft, empty composer and exactly one new turn required')
+}
 async function coldGemini(worker) {
   simulateColdGemini = true
   const claude = await ctx.newPage()
@@ -1487,6 +1568,7 @@ try {
   await renamedClaudeImage(popup)
   await standaloneArchive(popup)
   await archiveIsolation(popup)
+  await sourceConfirmation()
   assert.deepEqual(errors, [])
   console.log('PASS MV3 simulated sites', queue)
 } catch (err) {

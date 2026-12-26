@@ -140,7 +140,7 @@
         }
         if (window.sent.length === 1) history.pushState({}, '', (g ? '/c/' : m ? '/app/' : '/chat/') + id)
         const chat = document.querySelector('#chat')
-        const safe = q.replaceAll('&', '&amp;').replaceAll('<', '&lt;')
+        const safe = window.renderedQuestion ?? q.replaceAll('&', '&amp;').replaceAll('<', '&lt;')
         chat.insertAdjacentHTML(
           'beforeend',
           g
