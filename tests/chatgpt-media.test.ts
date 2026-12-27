@@ -1,4 +1,4 @@
-import { chatImageNodes, readChatImages } from '../src/archive/chatgpt-inputs'
+import { matchInput, readInputImage } from '../src/archive/input-images'
 import { expect, it, vi } from 'vitest'
 import { gptHistory } from '../src/providers/history'
 import { captureImage, generatedImages } from '../src/archive/images'
@@ -48,7 +48,7 @@ it('matches historical ChatGPT uploads to the native message’s image pointers'
   expect(extract([attachment], [{ ...pointer, size_bytes: 42 }])?.inputs).toBeUndefined()
   expect(extract([{ ...attachment, source: 'drive' }], [pointer])?.inputs).toBeUndefined()
   expect(extract([attachment, attachment], [pointer, pointer])?.inputs).toBeUndefined()
-  expect(extract([attachment, { name: 'paper.pdf' }], [pointer])?.inputs).toBeUndefined()
+  expect(extract([attachment, { name: 'paper.pdf' }], [pointer])?.inputs).toEqual([row?.inputs?.[0], null])
 })
 
 it('includes the inline browser first frame within its own ChatGPT answer', () => {
@@ -61,10 +61,10 @@ it('includes the inline browser first frame within its own ChatGPT answer', () =
   expect(generatedImages('chatgpt', question as unknown as Element)).toEqual([image])
 })
 
-it('archives only a matching full local blob and never substitutes a smaller preview', async () => {
+it('keeps a matching original next to a missing document and labels lower quality copies', async () => {
   vi.stubGlobal('location', new URL('https://chatgpt.com/c/example'))
   vi.stubGlobal('createImageBitmap', async () => ({ width: 690, height: 1496, close() {} }))
-  const meta = extract([attachment], [pointer])!.inputs!
+  const meta = extract([{ name: 'paper.pdf' }, attachment], [pointer])!.inputs!
   const bytes = new Uint8Array(attachment.size)
   const request = vi.fn(async () => new Response(bytes, { headers: { 'content-type': 'image/webp' } }))
   vi.stubGlobal('fetch', request)
@@ -72,29 +72,22 @@ it('archives only a matching full local blob and never substitutes a smaller pre
     alt: attachment.name,
     complete: true,
     isConnected: true,
+    dataset: {},
     naturalWidth: 690,
     naturalHeight: 1496,
     currentSrc: 'blob:https://chatgpt.com/1',
-    closest: () => question,
-  }
-  const question = { querySelectorAll: () => [img] } as unknown as Element
+  } as HTMLImageElement
   try {
-    const nodes = chatImageNodes(question, meta)!
-    expect(nodes).toHaveLength(1)
-    const files = await readChatImages(nodes, meta)
-    expect(files?.[0]).toMatchObject({ name: attachment.name, size: attachment.size, type: 'image/webp' })
+    const info = matchInput([img], 0, meta)
+    expect(info).toMatchObject({ slot: 1, count: 2 })
+    expect(await readInputImage(img, info)).toMatchObject({
+      preview: false,
+      file: { name: attachment.name, size: attachment.size, type: 'image/webp' },
+    })
     request.mockResolvedValueOnce(new Response(bytes.slice(1), { headers: { 'content-type': 'image/webp' } }))
-    expect(await readChatImages(nodes, meta)).toBeUndefined()
-    request.mockRejectedValueOnce(Error('revoked'))
-    expect(await readChatImages(nodes, meta)).toBeUndefined()
-    img.currentSrc = 'https://example.org/thumb'
-    expect(chatImageNodes(question, meta)).toBeUndefined()
-    img.currentSrc = 'blob:https://chatgpt.com/1'
-    img.naturalWidth = 345
-    expect(chatImageNodes(question, meta)).toBeUndefined()
-    img.naturalWidth = 690
-    img.alt = 'another.webp'
-    expect(chatImageNodes(question, meta)).toBeUndefined()
+    expect(await readInputImage(img, info)).toMatchObject({ preview: true, file: { name: 'preview-2.webp' } })
+    expect(await readInputImage(img, matchInput([img], 0))).toMatchObject({ preview: true })
+    expect(matchInput([img, img], 0, meta).ref).toBeUndefined()
   } finally {
     vi.unstubAllGlobals()
   }
@@ -119,7 +112,6 @@ it('preserves JPEG bytes in an inline browser preview without a network request'
     expect(image.bytes.type).toBe('image/jpeg')
     expect([...new Uint8Array(await image.bytes.arrayBuffer())]).toEqual([255, 216, 255, 217])
     expect(request).not.toHaveBeenCalled()
-    expect((await captureImage(img, true)).source).toBe('missing')
   } finally {
     vi.unstubAllGlobals()
   }

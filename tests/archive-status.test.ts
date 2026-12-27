@@ -43,14 +43,14 @@ it('distinguishes streaming, absent replies, unreadable media and unmatched hist
   const question = { ...turn, answer: false }
   expect(view([{ ...question, busy: true }])).toMatchObject({ phase: 'streaming', missing: 0 })
   expect(view([{ ...question, reading: true }])).toMatchObject({ phase: 'syncing', missing: 0 })
-  expect(view([question])).toMatchObject({ phase: 'partial', missing: 1, verified: 0 })
-  expect(view([{ ...turn, media: 2 }])).toMatchObject({ phase: 'partial', media: 2, verified: 0 })
+  expect(view([question])).toMatchObject({ phase: 'partial', missing: 1, verified: 0, records: 1 })
+  expect(view([{ ...turn, media: 2 }])).toMatchObject({ phase: 'limited', media: 2, verified: 0 })
   expect(archiveView([turn], clean, 2, false, true)).toMatchObject({ phase: 'partial', unmatched: 2 })
 })
 
 it('does not treat a historical upload preview or a different turn’s files as proof', () => {
   expect(view([turn], { ...clean, inputs: [{ turn: 'a', missing: true }] })).toMatchObject({
-    phase: 'partial',
+    phase: 'limited',
     inputs: 1,
     verified: 0,
   })
@@ -60,7 +60,7 @@ it('does not treat a historical upload preview or a different turn’s files as 
   })
   const rows = [{ ...turn, uploads: true, question: false }]
   expect(view(rows, { ...clean, inputs: [{ turn: 'other', missing: false }] })).toMatchObject({
-    phase: 'partial',
+    phase: 'limited',
     inputs: 1,
     verified: 0,
   })
@@ -77,7 +77,7 @@ it('keeps verified message records visible when every turn has an unresolved fil
     { ...turn, key: 'b', media: 1, hasMedia: true },
   ]
   expect(view(rows)).toMatchObject({
-    phase: 'partial',
+    phase: 'limited',
     total: 2,
     verified: 0,
     records: 2,
@@ -90,4 +90,11 @@ it('surfaces local and server failures even if other work is still in progress',
   expect(archiveView([turn], undefined, 0, true, false).phase).toBe('failed')
   const queue = { ...clean, pending: 1, failure: 'HTTP 503' }
   expect(view([{ ...turn, busy: true }], queue)).toMatchObject({ phase: 'failed', failure: 'HTTP 503' })
+})
+
+it('shows preview-only coverage as a note rather than a failed message upload', () => {
+  const row = { ...turn, uploads: true, previews: 1 }
+  expect(view([row])).toMatchObject({ phase: 'limited', records: 1, verified: 0, previews: 1, inputs: 1 })
+  expect(view([{ ...row, recovered: true }])).toMatchObject({ phase: 'synced', previews: 0, verified: 1 })
+  expect(view([row], { ...clean, pending: 1 })).toMatchObject({ phase: 'syncing', previews: 0 })
 })

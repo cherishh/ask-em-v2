@@ -255,7 +255,7 @@
 :is(.cloud, .archive)[data-phase='synced'] {
   --cloud-color: var(--active);
 }
-:is(.cloud, .archive):is([data-phase='partial'], [data-phase='empty']) {
+:is(.cloud, .archive):is([data-phase='partial'], [data-phase='empty'], [data-phase='limited']) {
   --cloud-color: var(--warn);
 }
 :is(.cloud, .archive)[data-phase='failed'] {

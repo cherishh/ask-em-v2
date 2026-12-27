@@ -59,7 +59,8 @@ export async function threadProgress(
 // profile. Capture time is object metadata, never part of the JSON digest.
 export async function saveTurn(req: Extract<Request, { type: 'observed' }>) {
   const { destination, thread, turn, previous, source } = req
-  if (!turn.key || (!turn.question.trim() && !turn.answer.trim() && !turn.parts.length)) return
+  if (!turn.key || (!turn.hasUploads && !turn.question.trim() && !turn.answer.trim() && !turn.parts.length))
+    return
   const sha = await record(destination, (await root(thread)) + '/turns', { thread, turn, previous, source })
   void flush()
   return sha
@@ -74,7 +75,6 @@ export async function saveInputs(
   turn: string,
   packet: Packet,
   missing = false,
-  source?: 'history',
 ) {
   if (!destination || (!packet.files.length && !missing)) return
   const path = await root(thread)
@@ -83,7 +83,6 @@ export async function saveInputs(
     thread,
     turn,
     role: 'user',
-    source,
     payload: { text: packet.text, files: missing ? [] : packet.files },
     missingAttachments: missing || undefined,
   })
@@ -92,21 +91,38 @@ export async function saveInputs(
   void flush()
 }
 
-export async function recoverInputs(tab: number, req: Extract<Request, { type: 'archiveInputs' }>) {
-  const { thread, destination, turn, packet } = req
+// Historical files arrive independently, sometimes on different visits.
+// Preserve the v3 single-file shape and identify partial sets by slot.
+export async function recoverInput(tab: number, req: Extract<Request, { type: 'archiveInput' }>) {
+  const { thread, destination, turn, id, file, text, slot, count, preview } = req
   if (
-    thread.provider !== 'chatgpt' ||
     !turn ||
-    !packet.files.length ||
-    packet.files.length > 16 ||
-    packet.files.some((f) => !f.mime.startsWith('image/'))
+    (!preview && thread.provider !== 'chatgpt') ||
+    !Number.isSafeInteger(count) ||
+    !Number.isSafeInteger(slot) ||
+    count < 1 ||
+    count > 100 ||
+    slot < 0 ||
+    slot >= count ||
+    !/^image\/(webp|png|jpeg|gif|avif)$/.test(file.mime)
   )
     throw Error('附件无法逐一确认')
+  const path = await root(thread)
   try {
-    await saveInputs(destination, tab, thread, turn, packet, false, 'history')
+    await acceptFiles(tab, { id, files: [file], text }, { destination, root: path })
+    await record(destination, path + '/media', {
+      thread,
+      turn,
+      role: 'user',
+      source: 'history',
+      payload: { text, files: [preview ? { ...file, preview: true } : file] },
+      slot: count === 1 && slot === 0 ? undefined : slot,
+      count: count === 1 ? undefined : count,
+      missingAttachments: preview || count > 1 || undefined,
+    })
+    void flush()
   } finally {
-    const store = await db
-    for (const file of packet.files) await store.delete('files', [tab, packet.id, file.sha].join(':'))
+    await (await db).delete('files', [tab, id, file.sha].join(':'))
   }
 }
 

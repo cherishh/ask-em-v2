@@ -1,5 +1,5 @@
 import { mediaCollector } from './media'
-import { validImages, type ChatImage } from '../archive/chatgpt-inputs'
+import { validImages, type ChatInputs } from '../archive/chatgpt-inputs'
 import type { Artifact } from '../providers/outputs'
 import { turnElement } from '../providers/dom'
 import { ask, type ThreadProgress } from '../shared/protocol'
@@ -11,7 +11,8 @@ import { identify, norm, sameThread, type Thread, type Turn } from '../shared/mo
 export function orderedTurns(turns: Turn[], prior: Map<string, string>) {
   const rows = new Map<string, Turn>()
   for (const turn of turns) {
-    if (!turn.key || (!turn.question.trim() && !turn.answer.trim() && !turn.parts.length)) continue
+    if (!turn.key || (!turn.hasUploads && !turn.question.trim() && !turn.answer.trim() && !turn.parts.length))
+      continue
     const existing = rows.get(turn.key)
     if (!existing || turn.answer.length > existing.answer.length) rows.set(turn.key, turn)
   }
@@ -27,7 +28,7 @@ export type Extract = {
   key?: string
   question: string
   answer: string
-  inputs?: ChatImage[]
+  inputs?: ChatInputs
   files?: { id: string; name: string; offset?: number }[]
   artifacts?: Artifact[]
 }
@@ -83,7 +84,7 @@ export function history(onStatus: (status: ArchiveView) => void) {
   function display() {
     if (!current || !target || rescanning) return
     const rows = Array.from(seen, ([key, row]) => {
-      const { reading, media: missing, captured } = media.status(key, row.references)
+      const { reading, media: missing, captured, previews, recovered } = media.status(key, row.references)
       const digests = [pending.has('page:' + key) ? undefined : last.get('page:' + key)?.sha]
       const extra = last.get('network:' + key)
       if (extra) digests.push(extra.sha)
@@ -94,6 +95,8 @@ export function history(onStatus: (status: ArchiveView) => void) {
         answer: row.answer || captured,
         hasMedia: captured || !!row.references.length,
         uploads: row.uploads,
+        previews,
+        recovered,
         reading,
         media: missing,
         digests,
@@ -249,7 +252,7 @@ export function history(onStatus: (status: ArchiveView) => void) {
         (match.key ||
           (matches.length === 1 &&
             turns.filter((t) => norm(t.question) === norm(turn.question)).length === 1))
-      media.scan(destination, thread, turn, trusted ? match : undefined)
+      media.scan(destination, thread, turn, trusted ? match : undefined, inputs.get(turn.key) === false)
       seen.set(turn.key, {
         busy: turn.busy,
         question: !!turn.question.trim(),

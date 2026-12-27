@@ -30,7 +30,7 @@ type Snapshot =
 
 // No network requests to remote URLs. A displayed blob URL may already have
 // been revoked. Drawing the decoded image can still work in that case.
-export async function captureImage(img: HTMLImageElement, blobOnly = false): Promise<Snapshot> {
+export async function captureImage(img: HTMLImageElement): Promise<Snapshot> {
   const { currentSrc: src, naturalWidth: width, naturalHeight: height } = img
   if (!src || !img.complete || !width || !height || !img.isConnected)
     return { source: 'missing', reason: 'unloaded' }
@@ -47,7 +47,7 @@ export async function captureImage(img: HTMLImageElement, blobOnly = false): Pro
   const changed = { source: 'missing', reason: 'changed' } as const
   // ChatGPT embeds the first frame of a browser preview as a JPEG. Keep
   // those exact bytes, without fetching a URL or re-encoding the pixels.
-  if (!blobOnly && img.dataset.firstFrame === 'true' && src.startsWith('data:image/')) {
+  if (img.dataset.firstFrame === 'true' && src.startsWith('data:image/')) {
     const header = /^data:image\/(jpe?g|png|webp);base64,/i.exec(src)
     if (header && src.length <= Math.ceil(fileLimit / 3) * 4 + header[0].length) {
       try {
@@ -81,7 +81,6 @@ export async function captureImage(img: HTMLImageElement, blobOnly = false): Pro
     }
   }
   if (!current()) return changed
-  if (blobOnly) return { source: 'missing', reason: 'unreadable' }
   if (width * height > 16 * 1024 * 1024) return { source: 'missing', reason: 'oversize' }
   const canvas = document.createElement('canvas')
   try {

@@ -55,7 +55,18 @@ export type Request =
   | { type: 'stage'; id: string; sha: string; offset: number; bytes: string }
   | { type: 'read'; id: string; sha: string; offset: number }
   | { type: 'submit'; intent: Intent }
-  | { type: 'archiveInputs'; destination: string; thread: Thread; turn: string; packet: Packet }
+  | {
+      type: 'archiveInput'
+      destination: string
+      thread: Thread
+      turn: string
+      id: string
+      file: FileRef
+      text: string
+      slot: number
+      count: number
+      preview: boolean
+    }
   | {
       type: 'archiveMedia'
       destination: string

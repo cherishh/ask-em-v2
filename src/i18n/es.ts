@@ -119,6 +119,11 @@ export default {
   archiveEmpty: 'Aún no se detectan mensajes',
   archiveSyncing: 'Sincronizando este chat',
   archiveStreaming: 'Generando respuesta',
+  archiveLimited: 'Mensajes guardados con adjuntos pendientes',
+  archivePreviews: 'Vistas previas guardadas · {value}. Los originales pueden tener mejor resolución.',
+  archiveScroll:
+    'Desplázate hacia arriba y expande las respuestas. La verificación se reanudará al cargar los mensajes.',
+  archiveExpand: 'Busca el adjunto y abre su vista previa. Es posible que ya no esté disponible el original.',
   archivePartial: 'Hay contenido sin verificar',
   archiveFailed: 'Error al verificar el archivo',
   archiveSynced: 'Mensajes cargados sincronizados',

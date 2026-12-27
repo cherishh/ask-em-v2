@@ -14,7 +14,7 @@ import {
   enableArchive,
 } from '../archive/cloud'
 import { findGroup, linksChanged } from '../background/library'
-import { recoverInputs, saveMedia, saveTurn, threadProgress } from '../archive/records'
+import { recoverInput, saveMedia, saveTurn, threadProgress } from '../archive/records'
 import { changeRecent, openRecent, recent, refreshTitles, remember, watchTitles } from '../background/recent'
 import { deliveries, progressAttempt } from '../background/attempts'
 import { finish, receiveEvidence, submit, switchTo } from '../background/delivery'
@@ -200,10 +200,10 @@ async function receive(req: Request, sender: chrome.runtime.MessageSender) {
       if (!sameThread(page.thread, req.thread)) throw Error('会话已切换')
       return threadProgress(req)
     case 'archiveMedia':
-    case 'archiveInputs':
+    case 'archiveInput':
     case 'observed':
       if (!sameThread(page.thread, req.thread)) throw Error('会话已切换')
-      if (req.type === 'archiveInputs') return recoverInputs(tab, req)
+      if (req.type === 'archiveInput') return recoverInput(tab, req)
       return req.type === 'observed' ? saveTurn(req) : saveMedia(tab, req)
     case 'switch':
       void log({ event: 'switch_tab', provider: page.provider, targets: [req.target], trace: req.submitId })

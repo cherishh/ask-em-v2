@@ -1,11 +1,11 @@
 import { captureImage, generatedImages } from '../archive/images'
-import { chatImageNodes, readChatImages } from '../archive/chatgpt-inputs'
+import { inputImages, matchInput, readInputImage } from '../archive/input-images'
 import { bounded } from '../providers/bounded'
 import { claudeHistory, type Download } from '../providers/outputs'
 import { thumbnailId } from '../shared/thumbnail'
 import { decode, fileLimit, sameThread, identify, type Thread, type Turn } from '../shared/model'
 import { ask } from '../shared/protocol'
-import { unsafePage } from '../providers/dom'
+import { turnElement, unsafePage } from '../providers/dom'
 import { stageFiles } from './files'
 import type { Extract } from './history'
 
@@ -60,6 +60,7 @@ async function download(thread: Thread, item: Download): Promise<Material | unde
 export function mediaCollector(changed: () => void) {
   const checked = new Map<string, number>()
   type Job = { attempts: number; next: number; version: string; name?: string }
+  const expected = new Map<string, number>()
   const jobs = new Map<string, Map<string, Job>>()
   const fetching = new Set<string>()
   const downloads = new Map<string, Download>()
@@ -68,6 +69,7 @@ export function mediaCollector(changed: () => void) {
     generation++
     checked.clear()
     jobs.clear()
+    expected.clear()
     fetching.clear()
     downloads.clear()
   }
@@ -86,7 +88,7 @@ export function mediaCollector(changed: () => void) {
     }
     while (downloads.size > 150) downloads.delete(downloads.keys().next().value!)
   }
-  function scan(destination: string, thread: Thread, turn: Turn, match?: Extract) {
+  function scan(destination: string, thread: Thread, turn: Turn, match?: Extract, originalSaved = false) {
     const key = turn.key
     const live = generation
     const current = () =>
@@ -139,6 +141,50 @@ export function mediaCollector(changed: () => void) {
       })
     }
     const { provider } = thread
+    const user = turnElement.get(turn)
+    if (user && !originalSaved) {
+      const inputs = provider === 'chatgpt' && match?.key === key ? match.inputs : undefined
+      const nodes = inputImages(provider, user).slice(0, 100)
+      if (inputs?.length || nodes.length) {
+        turn.hasUploads = true
+        expected.set(key, Math.max(expected.get(key) ?? 0, nodes.length, inputs?.length ?? 0))
+      }
+      nodes.slice(0, 16).forEach((img, index) => {
+        if (!img.complete || !img.naturalWidth || !img.currentSrc) return
+        const info = matchInput(nodes, index, inputs)
+        const src = img.currentSrc
+        run('input-' + info.slot, JSON.stringify([src, info]), async (valid) => {
+          const result = await readInputImage(img, info)
+          if (!result || !valid()) return
+          const id = crypto.randomUUID()
+          const [file] = await stageFiles(id, [result.file])
+          if (
+            !file ||
+            !valid() ||
+            !user.isConnected ||
+            inputImages(provider, user)[index] !== img ||
+            img.currentSrc !== src ||
+            (provider === 'chatgpt' && user.dataset.acceptedPromptId !== key) ||
+            (provider === 'gemini' && user.parentElement?.id !== key) ||
+            (provider === 'claude' && user.closest<HTMLElement>('[data-turn-key]')?.dataset.turnKey !== key)
+          )
+            return
+          await ask({
+            type: 'archiveInput',
+            destination,
+            thread,
+            turn: key,
+            id,
+            file,
+            text: turn.question,
+            slot: info.slot,
+            count: info.count,
+            preview: result.preview,
+          })
+          return result.preview ? 'preview' : 'original'
+        })
+      })
+    }
     if (provider === 'gemini' || provider === 'chatgpt') {
       const question = document.querySelector(
         provider === 'gemini'
@@ -146,37 +192,6 @@ export function mediaCollector(changed: () => void) {
           : '[data-accepted-prompt-id="' + CSS.escape(key) + '"]',
       )
       if (question) {
-        const inputs = match?.inputs
-        if (provider === 'chatgpt' && inputs && match.key === key) {
-          turn.hasUploads = true
-          const nodes = chatImageNodes(question, inputs)
-          if (nodes) {
-            const sources = nodes.map((n) => n.currentSrc)
-            run('inputs', JSON.stringify([inputs, sources]), async (valid) => {
-              const originals = await readChatImages(nodes, inputs)
-              if (!originals || !valid()) return
-              const id = crypto.randomUUID()
-              const files = await stageFiles(id, originals)
-              const mounted = chatImageNodes(question, inputs)
-              if (
-                !valid() ||
-                !question.isConnected ||
-                question.getAttribute('data-accepted-prompt-id') !== key ||
-                !mounted ||
-                mounted.some((node, i) => node !== nodes[i] || node.currentSrc !== sources[i])
-              )
-                return
-              await ask({
-                type: 'archiveInputs',
-                destination,
-                thread,
-                turn: key,
-                packet: { id, files, text: turn.question },
-              })
-              return 'inputs'
-            })
-          }
-        }
         generatedImages(provider, question)
           .slice(0, 16)
           .forEach((img, index) => {
@@ -292,17 +307,29 @@ export function mediaCollector(changed: () => void) {
   function status(key: string, references: string[]) {
     const slots = jobs.get(key)
     const available = new Set<string>()
-    let reading = fetching.has(key)
+    let reading = fetching.has(key),
+      previews = 0,
+      originals = 0
     for (const [slot, job] of slots ?? []) {
       if (job.name !== undefined) {
-        if (slot === 'inputs') continue
+        if (slot.startsWith('input-')) {
+          if (job.name === 'preview') previews++
+          else originals++
+          continue
+        }
         available.add(slot)
         available.add(job.name)
         if (slot.startsWith('artifact-')) available.add('Artifact')
       } else if (job.next === Infinity) reading = true
     }
     const media = references.filter((ref) => !available.has(ref)).length
-    return { reading, media, captured: available.size > 0 }
+    return {
+      reading,
+      media,
+      captured: available.size > 0,
+      previews,
+      recovered: !!originals && originals === expected.get(key) && !previews,
+    }
   }
   return {
     clear,

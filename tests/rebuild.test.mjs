@@ -105,10 +105,37 @@ it('fills missing historical uploads without replacing an original captured at s
   }
   const missing = { ...prompt, missingAttachments: true }
   expect(reconstruct([missing, recovered]).messages[0]).toMatchObject({
-    text: 'copy',
+    text: prompt.payload.text,
     files: [{ name: 'copy.png' }],
     missingAttachments: false,
   })
   expect(reconstruct([original, recovered]).messages[0].text).toBe('original')
   expect(reconstruct([recovered, { ...original, capturedAt: 135 }]).messages[0].text).toBe('original')
+})
+
+it('combines independent input slots and labels only the previews that remain', () => {
+  const image = (slot, preview, at) => ({
+    ...base,
+    source: 'history',
+    role: 'user',
+    turn: 'x',
+    slot,
+    count: 2,
+    capturedAt: at,
+    payload: {
+      text: 'hello',
+      files: [{ ...media.file, name: (preview ? 'preview' : 'upload') + slot + '.png', preview }],
+    },
+  })
+  const preview = image(0, true, 124),
+    original = image(0, false, 126),
+    other = image(1, false, 125)
+  const partial = reconstruct([answer, preview, other])
+  expect(partial.messages[0].files).toHaveLength(2)
+  expect(partial.messages[0].missingAttachments).toBe(true)
+  expect(render(partial, new Map([[media.file.sha, Buffer.alloc(0)]]))).toContain('Preview only')
+  expect(reconstruct([answer, other]).messages[0].missingAttachments).toBe(true)
+  const restored = reconstruct([answer, other, original, preview, image(0, true, 130)])
+  expect(restored.messages[0].files.map((f) => f.name)).toEqual(['upload0.png', 'upload1.png'])
+  expect(restored.messages[0].missingAttachments).toBe(false)
 })

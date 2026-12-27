@@ -11,6 +11,7 @@ const phases = {
   syncing: [CloudUpload, 'archiveSyncing'],
   streaming: [CloudSync, 'archiveStreaming'],
   partial: [CloudAlert, 'archivePartial'],
+  limited: [CloudCheck, 'archiveLimited'],
   failed: [CloudAlert, 'archiveFailed'],
   synced: [CloudCheck, 'archiveSynced'],
 } satisfies Record<ArchivePhase, [typeof Cloud, Key]>
@@ -19,7 +20,10 @@ export function archivePanel(control: HTMLButtonElement, view: ArchiveView, rech
   const { phase, total, verified, written, pending, failure, inputs, media, missing, unmatched } = view
   const [shape, key] = phases[phase]
   const title = t(key)
-  const progress = total ? t('archiveTurns', (verified ?? 0) + ' / ' + total) : ''
+  const count = phase === 'limited' ? view.records : verified
+  const progress = total
+    ? t(phase === 'limited' ? 'archiveRecords' : 'archiveTurns', (count ?? 0) + ' / ' + total)
+    : ''
   control.hidden = phase === 'off'
   control.dataset.phase = phase
   control.setAttribute('aria-label', t('archive'))
@@ -42,10 +46,10 @@ export function archivePanel(control: HTMLButtonElement, view: ArchiveView, rech
     if (written) info.append(el('span', '', t('archiveWritten', written)))
     const meter = el('progress', 'archive-meter')
     meter.max = total
-    meter.value = verified ?? 0
+    meter.value = count ?? 0
     meter.setAttribute('aria-label', progress)
     section.append(info, meter)
-    if (view.records && view.records > (verified ?? 0))
+    if (view.records && view.records > (count ?? 0))
       section.append(el('div', 'archive-records', t('archiveRecords', view.records + ' / ' + total)))
   }
   const details = [
@@ -56,10 +60,18 @@ export function archivePanel(control: HTMLButtonElement, view: ArchiveView, rech
     unmatched && t('archiveUnmatched', unmatched),
     media && t('archiveMedia', media),
     inputs && t('archiveInputs', inputs),
+    view.previews && t('archivePreviews', view.previews),
   ].filter(Boolean)
   for (const detail of details) section.append(el('div', 'archive-note', String(detail)))
-  if (phase !== 'checking' && phase !== 'syncing')
-    section.append(el('div', 'archive-scope', t('archiveScope')))
+  if (phase !== 'checking' && phase !== 'syncing') {
+    const hint =
+      phase === 'empty' || unmatched || missing
+        ? 'archiveScroll'
+        : phase === 'limited' && (!view.previews || media)
+          ? 'archiveExpand'
+          : 'archiveScope'
+    section.append(el('div', 'archive-scope', t(hint)))
+  }
   if (phase !== 'streaming') {
     const label = t('archiveRecheck')
     const retry = button(label, recheck, 'archive-recheck')

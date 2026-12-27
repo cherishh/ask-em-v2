@@ -13,24 +13,32 @@ const at = (v: unknown, ...path: number[]) => path.reduce<unknown>((a, n) => lis
 
 function gptInputs(m: JsonMap) {
   const attachments = list(obj(m.metadata).attachments).map(obj)
-  if (!attachments.length || attachments.length > 16) return
+  if (!attachments.length || attachments.length > 100) return
   const pointers = list(obj(m.content).parts)
     .filter((part) => typeof part !== 'string')
     .map(obj)
-  if (
-    attachments.length !== pointers.length ||
-    new Set(attachments.map((a) => a.id)).size !== attachments.length
-  )
-    return
-  const images = []
-  for (const { id, source, name, size, width, height, mime_type } of attachments) {
-    if (source !== 'local' || typeof id !== 'string' || !/^[\w-]{1,150}$/.test(id)) return
-    const ptr = pointers.find(
+  const images = attachments.map(({ id, source, name, size, width, height, mime_type }) => {
+    if (
+      source !== 'local' ||
+      typeof id !== 'string' ||
+      !/^[\w-]{1,150}$/.test(id) ||
+      attachments.filter((a) => a.id === id).length !== 1
+    )
+      return null
+    const matches = pointers.filter(
       (p) => p.content_type === 'image_asset_pointer' && p.asset_pointer === 'sediment://' + id,
     )
-    if (!ptr || ptr.size_bytes !== size || ptr.width !== width || ptr.height !== height) return
-    images.push({ name, size, width, height, mime: mime_type })
-  }
+    const ptr = matches[0]
+    if (
+      !ptr ||
+      matches.length !== 1 ||
+      ptr.size_bytes !== size ||
+      ptr.width !== width ||
+      ptr.height !== height
+    )
+      return null
+    return { name, size, width, height, mime: mime_type }
+  })
   return validImages(images)
 }
 

@@ -117,6 +117,12 @@ export default {
   archiveEmpty: 'メッセージが見つかりません',
   archiveSyncing: 'このチャットを同期中',
   archiveStreaming: '回答を生成中',
+  archiveLimited: 'メッセージ保存済み、添付に未確認あり',
+  archivePreviews: 'プレビューを{value}件保存。元の画像より解像度が低い場合があります。',
+  archiveScroll:
+    '上にスクロールして過去のメッセージを読み込み、回答を展開してください。確認は自動的に再開します。',
+  archiveExpand:
+    '添付ファイルまでスクロールしてプレビューを開いてください。元のファイルを取得できない場合があります。',
   archivePartial: '未確認の内容があります',
   archiveFailed: '保存状況の確認に失敗',
   archiveSynced: '読み込み済みのメッセージを同期しました',
