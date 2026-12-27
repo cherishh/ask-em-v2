@@ -1,4 +1,5 @@
 import { mediaCollector } from './media'
+import { validImages, type ChatImage } from '../archive/chatgpt-inputs'
 import type { Artifact } from '../providers/outputs'
 import { turnElement } from '../providers/dom'
 import { ask, type ThreadProgress } from '../shared/protocol'
@@ -26,6 +27,7 @@ export type Extract = {
   key?: string
   question: string
   answer: string
+  inputs?: ChatImage[]
   files?: { id: string; name: string; offset?: number }[]
   artifacts?: Artifact[]
 }
@@ -171,11 +173,12 @@ export function history(onStatus: (status: ArchiveView) => void) {
         if (
           typeof row?.question === 'string' &&
           typeof row.answer === 'string' &&
-          (row.answer || row.artifacts?.length || row.files?.length) &&
+          (row.answer || row.artifacts?.length || row.files?.length || row.inputs?.length) &&
           row.answer.length < 500000
         )
           rich.push({
             question: row.question,
+            inputs: current.provider === 'chatgpt' && row.key ? validImages(row.inputs) : undefined,
             files: Array.isArray(row.files)
               ? row.files.slice(0, 50).flatMap((f: { id: string; name: string; offset?: number }) =>
                   typeof f?.id === 'string' &&

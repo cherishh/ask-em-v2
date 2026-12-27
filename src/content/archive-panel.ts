@@ -20,6 +20,7 @@ export function archivePanel(control: HTMLButtonElement, view: ArchiveView, rech
   const [shape, key] = phases[phase]
   const title = t(key)
   const progress = total ? t('archiveTurns', (verified ?? 0) + ' / ' + total) : ''
+  control.hidden = phase === 'off'
   control.dataset.phase = phase
   control.setAttribute('aria-label', t('archive'))
   control.setAttribute('aria-description', [title, progress].filter(Boolean).join(' · '))

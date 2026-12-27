@@ -35,8 +35,18 @@
   text-overflow: ellipsis;
 }
 .bar {
+  --bar-button: 26px;
+  --bar-gap: 1px;
+  --bar-pad: 3px;
   touch-action: none;
   cursor: grab;
+}
+.bar .toggle-group {
+  gap: var(--bar-gap);
+}
+.bar button svg {
+  width: 15px;
+  height: 15px;
 }
 .controls {
   display: contents;
@@ -45,7 +55,7 @@
   width: 1px;
   height: 15px;
   background: var(--edge);
-  margin: 0 3px;
+  margin: 0 2px;
 }
 .quick,
 .more {
@@ -251,7 +261,12 @@
 :is(.cloud, .archive)[data-phase='failed'] {
   --cloud-color: var(--danger);
 }
-.bar .cloud svg,
+.bar .cloud svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 2.1;
+  color: var(--cloud-color);
+}
 .archive-heading svg {
   width: 18px;
   height: 18px;
@@ -326,10 +341,9 @@
   width: 13px;
   height: 13px;
 }
-:host([data-compact]) .lens,
-:host([data-compact]) .bar button {
-  width: 24px;
-  height: 26px;
+:host([data-compact]) .bar {
+  --bar-button: 24px;
+  --bar-gap: 0px;
 }
 :host([data-compact]) .separator {
   margin: 0;

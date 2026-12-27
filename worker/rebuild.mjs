@@ -48,8 +48,12 @@ export function reconstruct(records) {
     if (!turns.has(key)) turns.set(key, { key, at: r.capturedAt, versions: [], media: [] })
     const entry = turns.get(key)
     if (r.previous) entry.previous = r.previous
-    if (r.role === 'user') entry.prompt = r
-    else if (r.file) entry.media.push(r)
+    if (r.role === 'user') {
+      // A recovered copy may fill a gap, but must never displace files
+      // captured at submission, regardless of the order of the writes.
+      if (!entry.prompt?.payload.files.length || (r.payload.files.length && r.source !== 'history'))
+        entry.prompt = r
+    } else if (r.file) entry.media.push(r)
     else entry.versions.push(r)
   }
   const messages = []

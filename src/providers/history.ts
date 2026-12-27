@@ -1,4 +1,5 @@
 import type { Extract } from '../content/history'
+import { validImages } from '../archive/chatgpt-inputs'
 import { gunzipSync } from 'fflate'
 import { norm } from '../shared/model'
 
@@ -9,6 +10,29 @@ const obj = (v: unknown): JsonMap => (v && typeof v === 'object' ? (v as JsonMap
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : [])
 const str = (v: unknown) => (typeof v === 'string' ? v : '')
 const at = (v: unknown, ...path: number[]) => path.reduce<unknown>((a, n) => list(a)[n], v)
+
+function gptInputs(m: JsonMap) {
+  const attachments = list(obj(m.metadata).attachments).map(obj)
+  if (!attachments.length || attachments.length > 16) return
+  const pointers = list(obj(m.content).parts)
+    .filter((part) => typeof part !== 'string')
+    .map(obj)
+  if (
+    attachments.length !== pointers.length ||
+    new Set(attachments.map((a) => a.id)).size !== attachments.length
+  )
+    return
+  const images = []
+  for (const { id, source, name, size, width, height, mime_type } of attachments) {
+    if (source !== 'local' || typeof id !== 'string' || !/^[\w-]{1,150}$/.test(id)) return
+    const ptr = pointers.find(
+      (p) => p.content_type === 'image_asset_pointer' && p.asset_pointer === 'sediment://' + id,
+    )
+    if (!ptr || ptr.size_bytes !== size || ptr.width !== width || ptr.height !== height) return
+    images.push({ name, size, width, height, mime: mime_type })
+  }
+  return validImages(images)
+}
 
 export function gptHistory(data: unknown, id: string) {
   const root = obj(data)
@@ -24,6 +48,8 @@ export function gptHistory(data: unknown, id: string) {
       .join('\n')
     if (role === 'user') {
       prior = { key: str(m.id), question: text, answer: '' }
+      const inputs = gptInputs(m)
+      if (inputs) prior.inputs = inputs
       if (prior.key) answer.push(prior)
     } else if (
       prior &&
@@ -46,7 +72,7 @@ export function gptHistory(data: unknown, id: string) {
       if (!prior.files.length) delete prior.files
     }
   }
-  return answer.filter((row) => row.answer || row.files?.length)
+  return answer.filter((row) => row.answer || row.files?.length || row.inputs?.length)
 }
 export function geminiHistory(raw: string, id: string) {
   const result: Extract[] = []

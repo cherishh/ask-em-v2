@@ -74,6 +74,7 @@ export async function saveInputs(
   turn: string,
   packet: Packet,
   missing = false,
+  source?: 'history',
 ) {
   if (!destination || (!packet.files.length && !missing)) return
   const path = await root(thread)
@@ -82,12 +83,31 @@ export async function saveInputs(
     thread,
     turn,
     role: 'user',
+    source,
     payload: { text: packet.text, files: missing ? [] : packet.files },
     missingAttachments: missing || undefined,
   })
   inputs.set(destination + ':' + path + '/' + turn, { at: Date.now(), missing })
   if (inputs.size > 512) inputs.delete(inputs.keys().next().value!)
   void flush()
+}
+
+export async function recoverInputs(tab: number, req: Extract<Request, { type: 'archiveInputs' }>) {
+  const { thread, destination, turn, packet } = req
+  if (
+    thread.provider !== 'chatgpt' ||
+    !turn ||
+    !packet.files.length ||
+    packet.files.length > 16 ||
+    packet.files.some((f) => !f.mime.startsWith('image/'))
+  )
+    throw Error('附件无法逐一确认')
+  try {
+    await saveInputs(destination, tab, thread, turn, packet, false, 'history')
+  } finally {
+    const store = await db
+    for (const file of packet.files) await store.delete('files', [tab, packet.id, file.sha].join(':'))
+  }
 }
 
 export async function saveMedia(tab: number, req: Extract<Request, { type: 'archiveMedia' }>) {

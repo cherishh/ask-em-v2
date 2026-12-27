@@ -84,6 +84,7 @@ export function createBar(
   }
   const more = button(t('details'), togglePanel, 'more')
   const cloud = button(t('archive'), togglePanel, 'cloud')
+  cloud.hidden = true
   for (const b of [more, cloud]) {
     b.setAttribute('aria-expanded', 'false')
     b.setAttribute('aria-controls', panel.id)

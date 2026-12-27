@@ -94,3 +94,21 @@ it('reports a historical upload without recoverable originals', () => {
       .missingAttachments,
   ).toBe(false)
 })
+
+it('fills missing historical uploads without replacing an original captured at submission', () => {
+  const original = { ...prompt, payload: { text: 'original', files: [media.file] } }
+  const recovered = {
+    ...prompt,
+    source: 'history',
+    capturedAt: 130,
+    payload: { text: 'copy', files: [{ ...media.file, name: 'copy.png' }] },
+  }
+  const missing = { ...prompt, missingAttachments: true }
+  expect(reconstruct([missing, recovered]).messages[0]).toMatchObject({
+    text: 'copy',
+    files: [{ name: 'copy.png' }],
+    missingAttachments: false,
+  })
+  expect(reconstruct([original, recovered]).messages[0].text).toBe('original')
+  expect(reconstruct([recovered, { ...original, capturedAt: 135 }]).messages[0].text).toBe('original')
+})

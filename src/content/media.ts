@@ -1,4 +1,5 @@
 import { captureImage, generatedImages } from '../archive/images'
+import { chatImageNodes, readChatImages } from '../archive/chatgpt-inputs'
 import { bounded } from '../providers/bounded'
 import { claudeHistory, type Download } from '../providers/outputs'
 import { thumbnailId } from '../shared/thumbnail'
@@ -90,7 +91,11 @@ export function mediaCollector(changed: () => void) {
     const live = generation
     const current = () =>
       live === generation && sameThread(identify(location.href)?.thread, thread) && !unsafePage()
-    const submit = (slot: string, version: string, read: () => Promise<Material | undefined>) => {
+    const run = (
+      slot: string,
+      version: string,
+      work: (valid: () => boolean) => Promise<string | undefined>,
+    ) => {
       const slots = jobs.get(key) ?? new Map<string, Job>()
       jobs.set(key, slots)
       let job = slots.get(slot)
@@ -100,11 +105,24 @@ export function mediaCollector(changed: () => void) {
       slots.set(slot, job)
       const attempt = job
       void (async () => {
+        const name = await work(() => current() && slots.get(slot) === attempt)
+        if (name === undefined) throw Error('unavailable')
+        attempt.name = name
+      })()
+        .catch(() => {
+          attempt.next = Date.now() + 3000 * attempt.attempts
+        })
+        .finally(() => {
+          if (current()) changed()
+        })
+    }
+    const submit = (slot: string, version: string, read: () => Promise<Material | undefined>) => {
+      run(slot, version, async (valid) => {
         const data = await read()
-        if (!data || !current()) throw Error('unavailable')
+        if (!data || !valid()) return
         const id = crypto.randomUUID()
         const [file] = await stageFiles(id, [data.file])
-        if (!current() || !file || slots.get(slot) !== attempt) throw Error('unavailable')
+        if (!valid() || !file) return
         await ask({
           type: 'archiveMedia',
           destination,
@@ -117,14 +135,8 @@ export function mediaCollector(changed: () => void) {
           width: data.width,
           height: data.height,
         })
-        attempt.name = file.name
-      })()
-        .catch(() => {
-          attempt.next = Date.now() + 3000 * attempt.attempts
-        })
-        .finally(() => {
-          if (current()) changed()
-        })
+        return file.name
+      })
     }
     const { provider } = thread
     if (provider === 'gemini' || provider === 'chatgpt') {
@@ -134,6 +146,37 @@ export function mediaCollector(changed: () => void) {
           : '[data-accepted-prompt-id="' + CSS.escape(key) + '"]',
       )
       if (question) {
+        const inputs = match?.inputs
+        if (provider === 'chatgpt' && inputs && match.key === key) {
+          turn.hasUploads = true
+          const nodes = chatImageNodes(question, inputs)
+          if (nodes) {
+            const sources = nodes.map((n) => n.currentSrc)
+            run('inputs', JSON.stringify([inputs, sources]), async (valid) => {
+              const originals = await readChatImages(nodes, inputs)
+              if (!originals || !valid()) return
+              const id = crypto.randomUUID()
+              const files = await stageFiles(id, originals)
+              const mounted = chatImageNodes(question, inputs)
+              if (
+                !valid() ||
+                !question.isConnected ||
+                question.getAttribute('data-accepted-prompt-id') !== key ||
+                !mounted ||
+                mounted.some((node, i) => node !== nodes[i] || node.currentSrc !== sources[i])
+              )
+                return
+              await ask({
+                type: 'archiveInputs',
+                destination,
+                thread,
+                turn: key,
+                packet: { id, files, text: turn.question },
+              })
+              return 'inputs'
+            })
+          }
+        }
         generatedImages(provider, question)
           .slice(0, 16)
           .forEach((img, index) => {
@@ -252,6 +295,7 @@ export function mediaCollector(changed: () => void) {
     let reading = fetching.has(key)
     for (const [slot, job] of slots ?? []) {
       if (job.name !== undefined) {
+        if (slot === 'inputs') continue
         available.add(slot)
         available.add(job.name)
         if (slot.startsWith('artifact-')) available.add('Artifact')

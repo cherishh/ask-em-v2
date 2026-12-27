@@ -297,7 +297,7 @@ async function iconBar(p) {
   const bar = p.locator('#askem-2 .bar')
   const width = async () => (await bar.boundingBox()).width
   const initial = await width()
-  assert.ok(initial <= 240)
+  assert.ok(initial <= 200)
   assert.equal(await bar.textContent(), '')
   assert.equal(await bar.getByRole('button').count(), 7)
   assert.equal(await bar.locator('.logo').count(), 4)
@@ -421,7 +421,7 @@ async function popupThemes(popup, page) {
       'indicator palette mismatch',
     )
     assert.equal(await host.locator('.lens, .light, #askem-bevel').count(), palette === 'glass' ? 3 : 0)
-    assert.equal((await host.locator('.bar').boundingBox()).width, 239)
+    assert.equal((await host.locator('.bar').boundingBox()).width, 200)
   }
   assert.equal(await trigger.innerText(), '液态玻璃')
   const settings = () => popup.evaluate(async () => (await chrome.storage.local.get('settings')).settings)
@@ -1428,6 +1428,9 @@ async function archiveIsolation(popup) {
   await send(off, 'private while off', true)
   await off.locator('#askem-2 .bar[data-state=success]').waitFor({ timeout: 9000 })
   assert.equal(await off.locator('#askem-2 .cloud').getAttribute('data-phase'), 'off')
+  assert.ok(await off.locator('#askem-2 .cloud').isHidden())
+  assert.equal(await off.locator('#askem-2 .bar').getByRole('button').count(), 6)
+  assert.equal((await off.locator('#askem-2 .bar').boundingBox()).width, 173)
   assert.equal(await off.locator('#askem-2 .archive').textContent(), '自动归档已关闭')
   assert.equal((await connection()).pending, 0)
   blocked = false
