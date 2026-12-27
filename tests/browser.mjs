@@ -857,6 +857,138 @@ async function extendedSites(worker) {
     'PASS background DeepSeek and Manus, modal waiting and recovery, reverse follow-ups, two attachments, archive',
   )
 }
+async function sidebar(page, provider, text) {
+  await page.bringToFront()
+  await page.evaluate(
+    ({ provider, text }) => {
+      const source = provider === 'gemini'
+      const link = document.createElement('a')
+      link.id = 'sidebar'
+      link.textContent = 'Previous conversation'
+      link.href = source ? '/app/previous' : '/chat/previous'
+      link.onclick = (event) => {
+        event.preventDefault()
+        history.pushState({}, '', link.href)
+        document.querySelector('[role=textbox]').replaceChildren()
+        const chat = document.querySelector('#chat')
+        chat.innerHTML = source
+          ? '<div id="old"><user-query></user-query><model-response>Earlier reply</model-response></div>'
+          : '<div data-turn-key="old"><div data-testid="user-message"></div></div><div data-turn-key="old-hub-reply">Earlier reply</div>'
+        chat.querySelector('user-query,[data-testid=user-message]').textContent = text
+      }
+      document.body.prepend(link)
+    },
+    { provider, text },
+  )
+  await page.locator('#sidebar').click()
+}
+
+async function confirmationChecks(popup) {
+  const recent = async () =>
+    popup.evaluate(async () => {
+      const { value } = await chrome.runtime.sendMessage({ type: 'recent' })
+      return value.groups[0]?.sites.find((s) => s.provider === 'claude')?.status
+    })
+  const events = async () =>
+    popup.evaluate(async () => (await chrome.runtime.sendMessage({ type: 'logs' })).value)
+  const modes = [
+    'source',
+    'pending',
+    'redirect',
+    'reload',
+    'local',
+    'list',
+    'unpainted',
+    'filesOnly',
+    'substring',
+  ]
+  if (process.env.ASKEM_SLOW_TEST) modes.push('late')
+  for (const mode of modes) {
+    const previous = new Set(pages())
+    const page = await ctx.newPage()
+    await page.goto('https://gemini.google.com/app')
+    await button(page, 'claude').click()
+    const editor = page.locator('[role=textbox]')
+    if (mode === 'pending') await page.evaluate(() => (window.coldGemini = true))
+    if (mode === 'source') await editor.evaluate((e) => (e.onkeydown = (event) => event.preventDefault()))
+    if (['late', 'filesOnly', 'substring'].includes(mode))
+      await page.locator('input[type=file]').setInputFiles('tmp/e2e-files/image.png')
+    const q = mode === 'filesOnly' ? '' : mode === 'list' ? '1. first\n2. second' : 'ok'
+    const before = (await events()).filter((e) => e.event === 'dispatch').length
+    if (mode === 'unpainted')
+      await page.evaluate(
+        () =>
+          (window.renderedQuestion =
+            '<div class="query-text-line" style="content-visibility:hidden"><span>ok</span><button>Ignore</button></div>'),
+      )
+    await send(page, q)
+    const opened = () => pages().filter((p) => p !== page && !previous.has(p))
+    if (mode === 'pending') {
+      await page.locator('#askem-2 .bar[data-state=waiting]').waitFor({ timeout: 5000 })
+      assert.match(await page.locator('#askem-2 .panel').textContent(), /等待当前页确认.*Claude/)
+      assert.equal(opened().length, 0)
+      await page.evaluate(() => window.acknowledge())
+    }
+    if (mode === 'source') {
+      await sidebar(page, 'gemini', 'ok')
+      await wait(750)
+      assert.equal((await sent(page)).length, 0)
+      assert.equal(
+        (await events()).filter((e) => e.event === 'dispatch').length,
+        before,
+        'ignored Enter must not dispatch',
+      )
+      assert.equal(opened().length, 0)
+    } else {
+      await check(() => opened().some((p) => p.url().includes('claude.ai/chat/')), 'missing target')
+      const [target] = opened()
+      await target.waitForFunction(() => !!window.paintTurn, null, { polling: 100, timeout: 5000 })
+      if (['redirect', 'filesOnly', 'substring'].includes(mode)) {
+        await sidebar(
+          target,
+          'claude',
+          mode === 'filesOnly' ? 'unrelated' : mode === 'substring' ? 'book a hotel' : 'ok',
+        )
+        await check(async () => (await recent()) === 'uncertain', 'wrong conversation accepted')
+        assert.equal(await button(page, 'claude').isDisabled(), true)
+        await page
+          .locator('#askem-2 .panel .row[aria-label*="Claude"]:disabled')
+          .waitFor({ state: 'attached', timeout: 3000 })
+      } else {
+        if (mode === 'reload') await page.reload()
+        if (mode === 'local') await send(page, 'local only')
+        if (mode === 'list')
+          await target.evaluate(() => (window.renderedQuestion = '<ol><li>first</li><li>second</li></ol>'))
+        await page.locator('#askem-2 .bar[data-state=sending]').waitFor({ timeout: 3000 })
+        const row = page.locator('#askem-2 .panel .row[aria-label*="Claude"]')
+        await row.waitFor({ state: 'attached', timeout: 3000 })
+        if (mode === 'late') {
+          await page
+            .locator('#askem-2 .bar[data-state=waiting] [data-provider=claude][data-issue=waiting]')
+            .waitFor({ timeout: 10000 })
+          assert.ok((await row.textContent()).includes('等待页面确认'))
+          await check(async () => (await recent()) === 'uncertain', 'timeout not saved', 150000)
+          await page.reload()
+          await page.locator('#askem-2 .bar[data-state=waiting]').waitFor({ timeout: 3000 })
+          await page.locator('#askem-2 .more').click()
+          await row.click({ timeout: 3000 })
+          await check(
+            async () => !(await target.evaluate(() => document.hidden)),
+            'could not switch to candidate',
+          )
+        }
+        await target.evaluate(() => window.paintTurn())
+        await check(
+          async () => (await recent()) === 'confirmed' && (await button(page, 'claude').isEnabled()),
+          'missed ' + mode + ' confirmation',
+        )
+        assert.equal((await sent(target)).length, 1)
+      }
+    }
+    for (const p of pages().filter((p) => !previous.has(p))) await p.close()
+  }
+  console.log('PASS source and target navigation, reload, solo follow-up, list evidence', modes)
+}
 async function chatgptFirstTurn(popup) {
   await ctx.addInitScript(() => {
     if (location.hostname === 'claude.ai') window.delayFirstTurn = true
@@ -869,7 +1001,8 @@ async function chatgptFirstTurn(popup) {
     submit.onclick = () => {
       // ChatGPT mounts the accepted prompt before it assigns the permanent URL.
       history.replaceState({}, '', '/c/local-chatgpt%3A12345678-1234-1234-1234-123456789abc')
-      document.querySelector('[role=textbox]').replaceChildren()
+      document.querySelector('[role=textbox]').innerHTML =
+        '<p data-empty-paragraph="true"><span class="ProseMirror-widget" contenteditable="false" aria-hidden="true" inert>Suggested follow-up</span><br></p>'
       document.querySelector('#chat').innerHTML = '<div data-accepted-prompt-id="one">first</div>'
     }
   })
@@ -1026,6 +1159,9 @@ async function sourceConfirmation() {
   })
   await noDelivery()
   await chat.evaluate((el) => el.firstElementChild.remove())
+  await noDelivery()
+  // A single unrelated row still doesn't prove that the new draft was sent.
+  await chat.locator('[data-testid=user-message]').evaluate((el) => (el.textContent = 'edited draft'))
   await source.locator('#askem-2 .bar[data-state=success]').waitFor({ timeout: 8000 })
   const targets = pages().filter((p) => !previous.has(p))
   assert.equal(targets.length, 1)
@@ -1668,6 +1804,7 @@ try {
   await sourceConfirmation()
   await richListDrafts()
   await chatgptFirstTurn(popup)
+  await confirmationChecks(popup)
   assert.deepEqual(errors, [])
   console.log('PASS MV3 simulated sites', queue)
 } catch (err) {

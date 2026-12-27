@@ -1,6 +1,6 @@
 import { defaultLimit, parseLimit } from '../shared/retention'
 import { openDB, unwrap, type DBSchema, type IDBPTransaction } from 'idb'
-import type { Group, Member, Result, Provider } from '../shared/model'
+import type { Group, Member, Result, Provider, Thread } from '../shared/model'
 export type Destination = { id: string; origin: string; token: string; automatic?: boolean }
 export interface Write {
   destination: string
@@ -22,6 +22,12 @@ export interface Attempt {
   started: number
   result?: Result
   dispatched?: boolean
+  source?: Provider
+  pageId?: string
+  candidate?: Thread
+  clickedAt?: number
+  blocked?: boolean
+  transient?: boolean
   group: string
 }
 interface Schema extends DBSchema {

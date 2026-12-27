@@ -11,7 +11,7 @@ import {
   chunkSize,
   type Turn,
 } from '../src/shared/model'
-import { newTurn } from '../src/content/delivery'
+import { accountPath, newTurn } from '../src/content/evidence'
 import { resolveFiles, resolveSourceFiles } from '../src/content/files'
 import { orderedTurns } from '../src/content/history'
 import { claudeFrame, matchClaude, geminiHistory, gptHistory } from '../src/providers/history'
@@ -99,6 +99,8 @@ describe('native submit evidence', () => {
     const thread = (n: number) => identify('https://gemini.google.com/u/' + n + '/app/123')?.thread
     expect(sameThread(thread(0), thread(0))).toBe(true)
     expect(sameThread(thread(0), thread(1))).toBe(false)
+    expect(accountPath('https://gemini.google.com/u/0/app')).toBe(accountPath(thread(0)!.url))
+    expect(accountPath('https://gemini.google.com/app')).not.toBe(accountPath(thread(1)!.url))
   })
   it('requires one new, matching turn', () => {
     const baseline = new Set(['a'])
@@ -106,7 +108,15 @@ describe('native submit evidence', () => {
     expect(newTurn([row('b', 'different')], baseline, 'test', 0)).toBeUndefined()
     expect(newTurn([row('b'), row('c')], baseline, 'test', 0)).toBeUndefined()
     expect(newTurn([row('a'), row('b', 'You said: test')], baseline, 'test', 0)?.key).toBe('b')
-    expect(newTurn([row('b', 'test.pdf\nPDF\ntest')], baseline, 'test', 1)?.key).toBe('b')
+    expect(newTurn([row('b', 'You saidtest')], baseline, 'test', 0)).toBeUndefined()
+    expect(newTurn([row('b', 'book a hotel')], baseline, 'ok', 1)).toBeUndefined()
+    expect(
+      newTurn([{ ...row('b', 'unrelated question'), hasUploads: true }], baseline, '', 1),
+    ).toBeUndefined()
+    expect(newTurn([row('b', 'old question')], baseline, '', 1)).toBeUndefined()
+    expect(newTurn([{ ...row('b', ''), hasUploads: true }], baseline, '', 1)?.key).toBe('b')
+    expect(newTurn([row('b'), row('a')], baseline, 'test', 0)).toBeUndefined()
+    expect(newTurn([row('b', 'test.pdf\nPDF\ntest')], baseline, 'test', 1, ['test.pdf'])?.key).toBe('b')
   })
   it('merges overlapping windows by native turn key, including repeated prompts', () => {
     const prior = new Map<string, string>()

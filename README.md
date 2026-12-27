@@ -30,16 +30,19 @@ Prompts travel as plain text. Lists in the editor keep their structure through n
 | Brief green outline | A matching prompt appeared on every selected site. Replies and cloud backups have their own progress. |
 | Orange outline | ask'em is waiting or needs you to check a destination. |
 | Red outline | Something went wrong. An archive failure alone changes the outline without marking a site. |
-| **!** on a site | The message was not sent or delivery is uncertain. Open **···** for details. |
+| **!** on a site | Sending failed or the destination needs checking. Open **···** for details. |
+
+While Gemini is processing your original prompt, **···** lists the sites still waiting for it to be confirmed.
 
 **Delivered** confirms that the prompt appeared in the destination chat. Check the reply to see whether the model could read the files. **Not sent** can leave a draft in the destination tab. If delivery is uncertain, check that tab before sending again. ask'em never automatically resends an uncertain prompt. Cloud retries apply only to archive writes.
 
 - **Manus** uses the current account's task mode and may spend credits. **Select all** includes Manus. If a dialog blocks the composer, open **···**, switch to Manus, and handle the dialog yourself. Delivery resumes if the wait hasn't timed out. After a timeout, check the chat and any draft first.
 - **Gemini** may process a send only when a background tab starts rendering again. Text left in the composer can still be sent. Let the page resume and check the conversation before trying again.
+- **Claude** and other background tabs may wait until visible to show the conversation. Open **···** and click the destination row to bring that tab forward. ask'em checks again when the message appears. A missing or changed tab can disable the shortcut.
 
 ### Recent chats
 
-Open ask'em in the Chrome toolbar to see locally linked conversations. **Recent chats** sorts groups by the most recent confirmed prompt, including a follow-up sent to only one site. Click a site icon to switch to its tab or reopen its URL. Until the URL is known, ask'em can only look for the original new-chat tab. Clicking an icon here never resends a message. A blue outline indicates delivery in progress and **!** marks a site that needs attention.
+Open ask'em in the Chrome toolbar to see locally linked conversations. **Recent chats** sorts groups by the most recent confirmed prompt, including a follow-up sent to only one site. Click a site icon to switch to its tab or reopen a linked chat. Before confirmation, ask'em can only focus the original destination tab. Clicking an icon here never resends a message. A blue outline indicates delivery in progress and **!** marks a site that needs attention. For saved groups, refreshing the source page or sending a local follow-up preserves unresolved delivery status.
 
 The **···** menu shows the same group title. ask'em uses the initiating site's title first, then another linked site's title, then the site name and time. Switching chats from a site's sidebar stops the previous group's updates from appearing in the current chat. Leaving before the site confirms your prompt can interrupt delivery. With automatic archiving enabled, reopening any supported chat can recover missing messages.
 
@@ -66,9 +69,10 @@ Reproduce the issue, then open ask'em in the Chrome toolbar and click **Export**
 | `editor_wait`, `editor_found` | Whether the new chat is waiting for model controls and whether the site replaced the editor (`editorReplaced`). |
 | `submit_intent.files`, `capturedFiles`, `pastedFiles` | Visible previews, candidate files, and pasted candidates. Removing a preview can leave more candidates than visible files. |
 | `source_confirmed.files` | Number of files matched to the submitted prompt. |
-| `submit_click`, `turn_pending`, `result` | A click was triggered, the site is still processing, or a final delivery result is available. |
+| `submit_click`, `turn_pending`, `candidate` | A click was triggered, the site is still processing, or a chat address is available to check. |
+| `result`, `reconciled` | The initial result for a destination and any later confirmation of that same delivery. |
 | `layout` | Floating bar placement. |
-| `target_failed`, `result` | Attachment previews, button state, and failure reasons. |
+| `target_failed` | Check the failure reason, previews, button state, new message count (`count`), match (`turnMatches`), attachment markers (`hasUploads`) and conversation changes (`threadChanged`). |
 | `archive_failure` | Archive retries. |
 
 Your Chrome profile keeps the latest 1,000 events. Logs never go to R2. Exports include extension and browser versions, settings, connection and queue status, sites, timestamps, counts, and timings. They omit prompts, replies, file names, file contents, chat URLs, and secrets. Click the trash icon and confirm to clear local logs. Your connection, deliveries, and backups remain intact.
@@ -132,11 +136,12 @@ The tool verifies record and file digests, reports known gaps, and exits with co
 ### Capture and delivery
 
 - [Provider adapters](src/providers) locate the editor, file input, and Send button and read the conversation. Start here when a site changes. Detection of temporary chats and sign-in state covers known page patterns only. Use regular chats with one stable account per site. Switching accounts, projects, dedicated workspaces, and private modes are unsupported.
-- [Prompt capture](src/content/capture.ts) saves the draft and file handles when you press Enter or click Send. It waits for the source composer to clear and exactly one new user message to appear at the end of the conversation. It forwards the captured draft even if the site reformats the message. Editing the draft while confirmation is pending cancels that attempt. A site can still reject a message after displaying it.
+- [Prompt capture](src/content/capture.ts) saves the draft, file handles and existing message IDs when you press Enter or click Send. It waits for the composer to clear and exactly one [matching new user message](src/content/evidence.ts) to appear at the end of the conversation. File-only prompts require an attachment marker. Editing the draft or switching conversations while confirmation is pending cancels that attempt. A site can still reject a message after displaying it.
 - [File transfer](src/content/files.ts) sends verified files in chunks. Limits are 25 MiB per file and 50 MiB per prompt. Sites can impose lower limits.
 - [Claude](src/providers/claude.ts) may rename pasted screenshots. If names don't match, ask'em compares the size and SHA-256 of the local preview on the same attachment card with the captured originals. Only a unique match can be sent or archived. The preview itself is never sent as an attachment.
 - [Delivery in the destination tab](src/content/delivery.ts) waits for an editable, empty composer, usable upload controls, matching previews, and the site's Send button. Gemini also needs a selected model because its first editor may be temporary. After clicking Send, ask'em checks for up to 45 seconds, or 120 seconds if Gemini shows a pending message or a new background chat clears the draft before rendering the message. Confirmation requires both a chat URL and a matching new message. ask'em clicks only once and preserves existing drafts. Duplicate names, cloud file references, ambiguous previews, pastes converted to attachments, or unavailable file bytes can cause the whole prompt to be skipped.
-- [Background delivery](src/background/delivery.ts) locates linked chats and sends to destinations in parallel. Only one delivery runs per group and destination at a time. State is saved before a send command. After an extension restart, timed-out tasks are marked for review or as unsent. Tasks and transfer files normally expire after an hour. The link index and pending archive writes live in IndexedDB. Confirmed writes leave the queue.
+- [Late confirmation](src/content/receipt.ts) can recognize a delayed message in the original destination document for up to an hour from dispatch. Reloading that document, changing chats or interacting with its composer ends the check. A candidate chat stays unavailable for follow-ups until confirmed.
+- [Background delivery](src/background/delivery.ts) reserves [tasks](src/background/attempts.ts) by group and destination before dispatching in parallel. A single transaction saves the receipt and any new link. Recovery after a worker restart preserves confirmed results. The bar and popup read the latest task per group and destination. Tasks and transfer files normally expire after an hour.
 
 ### Background tabs
 

@@ -128,6 +128,9 @@ export function setupRecent(failure: (message: string) => void) {
   slider.onchange = () => void refresh({ type: 'setRecentLimit', limit: slider.valueAsNumber })
   toggle.onclick = () =>
     void refresh({ type: 'setRecent', enabled: toggle.getAttribute('aria-checked') !== 'true' })
+  chrome.runtime.onMessage.addListener((msg) => {
+    if (msg.type === 'deliveryChanged') void refresh()
+  })
   onLanguageChange(() => void refresh())
   void refresh()
   return (next: Provider[]) => {

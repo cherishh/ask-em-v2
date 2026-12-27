@@ -46,11 +46,35 @@ export function pasteFiles(ed: HTMLElement, files: File[]) {
 }
 export function editorText(e: HTMLElement) {
   if (e instanceof HTMLTextAreaElement) return e.value
+  // ChatGPT paints suggested follow-ups inside an otherwise empty paragraph.
+  // Exclude only the inert widget. Never edit the live composer or ignore a draft.
+  if (e.matches('[data-composer-markdown]') && e.childNodes.length === 1) {
+    const p = e.firstElementChild
+    const widget = '.ProseMirror-widget[inert][aria-hidden=true][contenteditable=false]'
+    if (p?.matches('p[data-empty-paragraph=true]') && p.querySelector(widget)) {
+      const copy = p.cloneNode(true) as HTMLElement
+      for (const node of copy.querySelectorAll(widget)) node.remove()
+      if (!copy.textContent?.trim()) return ''
+    }
+  }
   // Adjacent ProseMirror paragraphs are separate user lines, not blank paragraphs.
   if (e.children.length && Array.from(e.childNodes).every((n) => n.nodeName === 'P')) {
     return Array.from(e.children, (p) => (p as HTMLElement).innerText.replace(/^\n$/, '')).join('\n')
   }
   return e.innerText
+}
+// content-visibility can skip painting an off-screen message. Limit the
+// fallback to its user-authored body, excluding controls and hidden metadata.
+export function userText(node: HTMLElement) {
+  const visibleText = node.innerText
+  if (visibleText.trim() || !node.textContent?.trim()) return visibleText
+  const copy = node.cloneNode(true) as HTMLElement
+  for (const el of copy.querySelectorAll(
+    'script,style,button,svg,[hidden],[aria-hidden=true],user-query-file-preview,[data-testid=file-thumbnail]',
+  ))
+    el.remove()
+  for (const block of copy.querySelectorAll('p,br,li,div')) block.after('\n')
+  return copy.textContent?.trim() ?? ''
 }
 // Keep DOM identity out of messages. A SPA can leave the outgoing transcript
 // mounted after updating the URL to a different conversation.
@@ -111,7 +135,7 @@ export function turn(key: string, user: HTMLElement, response?: HTMLElement | HT
   }
   if (
     user.querySelector(
-      '[data-testid="file-thumbnail"],[data-testid="attachment"],button.preview-image-button,uploader-file-preview',
+      '[data-testid="file-thumbnail"],[data-testid="attachment"],button.preview-image-button,uploader-file-preview,user-query-file-preview,[data-accepted-prompt-id] button[aria-haspopup] img',
     )
   )
     row.hasUploads = true

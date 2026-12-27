@@ -1,8 +1,9 @@
-import { db, libraryStores, prune, retention, type Attempt } from '../archive/store'
+import { db, libraryStores, prune, retention } from '../archive/store'
 import { nativeTitle, originOf } from '../shared/conversations'
 import { identify, threadKey, providers, sameThread, siteMatches, type Provider } from '../shared/model'
 import type { RecentState } from '../shared/protocol'
-import { focus, openThread } from './delivery'
+import { latest } from './attempts'
+import { focusCandidate, openThread } from './delivery'
 import { parseLimit } from '../shared/retention'
 
 // Match the current native URL, never the tab that originally delivered the message.
@@ -47,16 +48,6 @@ export function watchTitles() {
     )
       void remember(tab).catch(() => {})
   })
-}
-
-function latest(attempts: Attempt[], group: string) {
-  const targets = new Map<Provider, Attempt>()
-  for (const a of attempts) {
-    if (a.group !== group) continue
-    const last = targets.get(a.provider)
-    if (!last || a.started > last.started) targets.set(a.provider, a)
-  }
-  return targets
 }
 
 export async function changeRecent(action: { enabled: boolean } | { group: string } | { limit: number }) {
@@ -104,10 +95,7 @@ export async function openRecent(groupId: string, target: Provider) {
   const member = group.members[target]
   if (member && member.group === groupId && member.thread.provider === target)
     return openThread(member.thread)
-  // An unconfirmed new chat has no durable destination. Only its original blank tab is safe.
   const a = latest(await store.getAll('attempts'), groupId).get(target)
-  const tab = a?.tab ? await chrome.tabs.get(a.tab).catch(() => undefined) : undefined
-  const current = tab?.url && identify(tab.url)
-  if (!tab?.id || !current || current.provider !== target || current.thread) throw Error('暂无已确认的原会话')
-  await focus(tab)
+  if (!a) throw Error('暂无已确认的原会话')
+  return focusCandidate(a)
 }

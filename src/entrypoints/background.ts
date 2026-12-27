@@ -16,7 +16,8 @@ import {
 import { findGroup, linksChanged } from '../background/library'
 import { saveMedia, saveTurn } from '../archive/records'
 import { changeRecent, openRecent, recent, refreshTitles, remember, watchTitles } from '../background/recent'
-import { finish, submit, switchTo } from '../background/delivery'
+import { deliveries, progressAttempt } from '../background/attempts'
+import { finish, receiveEvidence, submit, switchTo } from '../background/delivery'
 import { stage, readChunk, cleanup } from '../background/files'
 import { showRewriteNote } from '../background/upgrade'
 import {
@@ -127,15 +128,22 @@ async function receive(req: Request, sender: chrome.runtime.MessageSender) {
       position,
       palette: paletteFor(popupTheme),
       group,
+      deliveries:
+        prefs.enabled && req.thread && sameThread(page.thread, req.thread)
+          ? await deliveries(group, tab, page.provider, req.submission, req.recheck)
+          : [],
       ...(await progress()),
     }
   }
   if (!prefs.enabled) throw Error('已暂停')
   switch (req.type) {
+    case 'evidence':
+      if (req.thread && !sameThread(req.thread, page.thread)) return false
+      return receiveEvidence(req, tab, page.provider)
     case 'obstruction': {
       if (req.target !== page.provider) return
-      const attempt = await (await db).get('attempts', req.id + ':' + req.target)
-      if (!attempt?.dispatched || attempt.tab !== tab || attempt.result) return
+      const attempt = await progressAttempt(req.id, page.provider, tab, req)
+      if (!attempt) return
       void log({
         event: req.blocked ? 'modal_wait' : 'modal_cleared',
         provider: page.provider,
@@ -193,7 +201,8 @@ async function receive(req: Request, sender: chrome.runtime.MessageSender) {
       return req.type === 'observed' ? saveTurn(req) : saveMedia(tab, req)
     case 'switch':
       void log({ event: 'switch_tab', provider: page.provider, targets: [req.target], trace: req.submitId })
-      if (sameThread(page.thread, req.thread)) return switchTo(req.thread, req.target, tab, req.submitId)
+      if (!sameThread(page.thread, req.thread)) throw Error('来源会话已变更')
+      return switchTo(req.thread, req.target, tab, req.submitId)
   }
   throw Error('请求不支持')
 }

@@ -98,6 +98,7 @@ export function availableTargets(provider: Provider, thread?: Thread, group?: Gr
   return providers.filter((p) => p !== provider && (!thread || !!group?.members[p]?.thread))
 }
 
+export const attemptLifetime = 60 * 60 * 1000
 export type Packet = { id: string; text: string; files: FileRef[] }
 export type Intent = {
   destination?: string

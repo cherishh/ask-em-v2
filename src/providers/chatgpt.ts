@@ -1,5 +1,5 @@
 import { sendLabel } from './labels'
-import { changeFiles, composer, elements, turn, unique, attachmentButtons, type Site } from './dom'
+import { changeFiles, composer, elements, turn, unique, userText, attachmentButtons, type Site } from './dom'
 function fileInput(root: HTMLElement) {
   const inputs = Array.from(root.querySelectorAll<HTMLInputElement>('input[type=file]')).filter(
     (x) => !x.disabled && !x.accept && x.multiple && !x.webkitdirectory,
@@ -34,7 +34,7 @@ export const chatgpt: Site = {
       const response = rows[i + 1]?.hasAttribute('data-chatgpt-assistant-response') ? rows[i + 1] : null
       const row = turn(key, node, response)
       const bubble = node.querySelector<HTMLElement>('[data-user-message-bubble]')
-      if (bubble?.innerText.trim()) row.question = bubble.innerText
+      if (bubble) row.question = userText(bubble)
       else row.question = row.question.replace(/^You said[：:]\s*/i, '')
       row.answer = row.answer.replace(/^ChatGPT (?:said|说)[：:]\s*/i, '')
       return [row]

@@ -21,12 +21,36 @@ export type RecentGroup = {
   at: number
   sites: { provider: Provider; status?: Outcome | 'sending' }[]
 }
-export type SendCommand = { type: 'deliver'; provider: Provider; expected?: Thread; payload: Packet }
-export type Notification = { type: 'notice'; id: string; target: Provider; result: Result }
+export type DeliveryView = {
+  id: string
+  provider: Provider
+  result?: Result
+  unavailable?: boolean
+  blocked?: boolean
+  checkAt?: number
+}
+export type SendCommand = {
+  pageId: string
+  started: number
+  type: 'deliver'
+  provider: Provider
+  expected?: Thread
+  payload: Packet
+}
+export type Notification = { type: 'notice'; id: string; target: Provider }
+export type Evidence = {
+  type: 'evidence'
+  id: string
+  pageId: string
+  thread?: Thread
+  turn?: string
+  packet?: Packet
+}
 export type Obstruction = { type: 'obstruction'; id: string; target: Provider; blocked: boolean }
 export type Request =
   | Obstruction
-  | { type: 'context'; thread?: Thread }
+  | Evidence
+  | { type: 'context'; thread?: Thread; submission?: string; recheck?: boolean }
   | { type: 'stage'; id: string; sha: string; offset: number; bytes: string }
   | { type: 'read'; id: string; sha: string; offset: number }
   | { type: 'submit'; intent: Intent }
@@ -75,6 +99,7 @@ export type ArchiveStatus = {
 export type Refresh =
   | { type: 'linked' }
   | { type: 'activated' }
+  | { type: 'recheck'; id: string; pageId: string }
   | { type: 'archiveChanged'; archive: ArchiveStatus }
   | { type: 'paletteChanged'; palette: Palette }
   | { type: 'positionChanged'; position: Position }
@@ -84,7 +109,7 @@ export type Status = ArchiveStatus & {
   position?: Position
   logCount?: number
   group?: Group
-  results?: Partial<Record<Provider, Result>>
+  deliveries?: DeliveryView[]
 }
 export async function ask<T = void>(r: Request): Promise<T> {
   const reply = await chrome.runtime.sendMessage(r)

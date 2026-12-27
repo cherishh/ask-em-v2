@@ -21,6 +21,8 @@ const events = [
   'upload_started',
   'submit_click',
   'turn_pending',
+  'candidate',
+  'reconciled',
   'target_failed',
   'result',
   'recovered',
@@ -94,6 +96,9 @@ export type Fields = {
   draftMatches?: boolean
   pendingTurn?: boolean
   hasThread?: boolean
+  turnMatches?: boolean
+  hasUploads?: boolean
+  threadChanged?: boolean
 }
 export type Diagnostic = { event: LogEvent } & Fields
 export type LogEntry = Diagnostic & { at: string; version: string }
@@ -139,6 +144,9 @@ export function sanitize(data: Diagnostic): Diagnostic | undefined {
     'draftMatches',
     'pendingTurn',
     'hasThread',
+    'turnMatches',
+    'hasUploads',
+    'threadChanged',
   ] as const) {
     const value = data[key]
     if (typeof value === 'boolean') clean[key] = value
