@@ -1,4 +1,4 @@
-import { issueText, setLanguage, t } from '../i18n'
+import { setLanguage } from '../i18n'
 import { signalGeminiDelivery } from '../providers/gemini-idle'
 import { report } from '../content/log'
 import { defineContentScript } from 'wxt/utils/define-content-script'
@@ -15,7 +15,6 @@ import {
 } from '../shared/model'
 import {
   ask,
-  type ArchiveStatus,
   type Refresh,
   type Notification,
   type Obstruction,
@@ -31,6 +30,7 @@ import { listen } from '../content/capture'
 import { cancelReceipt, recheckReceipt } from '../content/receipt'
 import { deliver } from '../content/delivery'
 import { history } from '../content/history'
+import type { ArchiveView } from '../content/archive-status'
 
 export default defineContentScript({
   matches: siteMatches,
@@ -45,12 +45,26 @@ export default defineContentScript({
     const attemptIds = new Map<Provider, string>()
     let verifying: { id: string; targets: Provider[] } | undefined
     let staging = false
-    const archive = history()
+    let cloud: ArchiveView = { phase: 'off' }
+    const archive = history((status) => {
+      if (
+        !ctx.isValid ||
+        !loaded ||
+        !destination ||
+        deferred ||
+        privatePage ||
+        route !== identify(location.href)?.url
+      )
+        return
+      const outlineChanged = (cloud.phase === 'failed') !== (status.phase === 'failed')
+      cloud = status
+      if (outlineChanged) draw()
+      else bar.updateArchive(status)
+    })
     let prefs = initial,
       loaded = false,
       group: Group | undefined,
       notice = '',
-      upload = '',
       busy = false
     let targets: Provider[] = [],
       results: Partial<Record<Provider, Result>> = {},
@@ -69,7 +83,6 @@ export default defineContentScript({
     let palette: Palette = defaultPalette
     let placement: Position = { mode: 'auto' }
     let destination: string | undefined
-    let archiveIssue: 'failure' | undefined
     const bar = createBar(provider, {
       pin(point) {
         if (notice === '位置保存失败，请重试') notice = ''
@@ -118,7 +131,18 @@ export default defineContentScript({
             compact,
           })
       },
-      refresh: () => void refresh(true),
+      refresh: () => {
+        archive.check()
+        void refresh(true)
+      },
+      recheck() {
+        if (!allowed() || !destination || !identify(location.href)?.thread || unsafePage()) return
+        if (deferred) resume()
+        else {
+          archive.recheck(true)
+          scan()
+        }
+      },
     })
     function draw() {
       document.dispatchEvent(
@@ -148,8 +172,7 @@ export default defineContentScript({
         verifying: verifying?.targets,
         group,
         notice,
-        archive: upload,
-        archiveIssue,
+        archive: cloud,
         position: placement,
         palette,
         results,
@@ -176,18 +199,6 @@ export default defineContentScript({
       const page = identify(location.href)
       const c = page && loaded && prefs.enabled && !privatePage ? site.composer() : undefined
       bar.anchor(c?.root)
-    }
-    function updateArchive(s: ArchiveStatus) {
-      archiveIssue = s.failure ? 'failure' : undefined
-      upload = !s.paired
-        ? ''
-        : s.failure
-          ? t('retryQueue', issueText(s.failure))
-          : s.pending
-            ? t('queue', s.pending)
-            : s.automatic
-              ? t('archiveActive')
-              : t('enableArchive')
     }
     let refreshing = 0
     function resetChecks() {
@@ -264,10 +275,10 @@ export default defineContentScript({
         if (destination !== next) {
           // Pairing must not suddenly sweep previously open background tabs.
           deferred = !!(next && loaded && page.thread)
-          archive.clear(next && !deferred ? page.thread : undefined)
+          archive.clear(next && !deferred ? page.thread : undefined, next)
+          cloud = { phase: !next ? 'off' : !page.thread ? 'blank' : 'checking' }
         }
         destination = next
-        updateArchive(s)
         if (!prefs.enabled) {
           if (provider === 'gemini') signalGeminiDelivery('stop')
           targets = []
@@ -357,6 +368,7 @@ export default defineContentScript({
         selected = false
         group = undefined
         destination = undefined
+        cloud = { phase: 'off' }
         deferred = false
         targets = []
         results = {}
@@ -386,13 +398,13 @@ export default defineContentScript({
           respond({ ready: loaded, pageId, url: identify(location.href)?.url })
           return
         }
-        if (
-          cmd.type === 'archiveChanged' ||
-          cmd.type === 'positionChanged' ||
-          cmd.type === 'paletteChanged'
-        ) {
-          if (cmd.type === 'archiveChanged') updateArchive(cmd.archive)
-          else if (cmd.type === 'paletteChanged') palette = cmd.palette
+        if (cmd.type === 'archiveChanged') {
+          archive.check()
+          respond(true)
+          return
+        }
+        if (cmd.type === 'positionChanged' || cmd.type === 'paletteChanged') {
+          if (cmd.type === 'paletteChanged') palette = cmd.palette
           else placement = cmd.position
           if (loaded && prefs.enabled && !privatePage) draw()
           respond(true)
@@ -464,6 +476,7 @@ export default defineContentScript({
     )
     ctx.onInvalidated(() => {
       cancelReceipt()
+      archive.clear()
       if (provider === 'gemini') signalGeminiDelivery('stop')
       watch.disconnect()
       bar.remove()
@@ -474,7 +487,7 @@ export default defineContentScript({
       tick()
       if (deferred) {
         deferred = false
-        archive.clear(identify(location.href)?.thread)
+        archive.clear(identify(location.href)?.thread, destination)
       } else archive.recheck()
       void refresh()
     }

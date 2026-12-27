@@ -1,5 +1,7 @@
 import { issueText, locale, t } from '../i18n'
-import { ArrowUpRight, BookmarkCheck, CheckCheck, Cloud, Ellipsis, X } from 'lucide'
+import { ArrowUpRight, BookmarkCheck, CheckCheck, Ellipsis, X } from 'lucide'
+import { archivePanel } from './archive-panel'
+import type { ArchiveView } from './archive-status'
 import {
   labels,
   orderedProviders,
@@ -31,8 +33,7 @@ interface BarState {
   blocked: ReadonlySet<Provider>
   unavailable: ReadonlySet<Provider>
   notice: string
-  archive: string
-  archiveIssue?: 'failure'
+  archive: ArchiveView
   position: Position
   palette: Palette
   appearance: Appearance
@@ -50,7 +51,7 @@ function deliveryState(s: BarState) {
   for (const p of s.blocked) return { state: 'waiting', tip: t('modalSite', labels[p]) }
   for (const p of s.checking) return { state: 'waiting', tip: t('progress', labels[p]) }
   if (s.pending.length) return { state: 'sending', tip: t('sending') }
-  if (s.archiveIssue === 'failure') return { state: 'error', tip: t('archiveError') }
+  if (s.archive.phase === 'failed') return { state: 'error', tip: t('archiveError') }
   return { state: 'idle', tip: t('details') }
 }
 
@@ -60,6 +61,7 @@ export function createBar(
     change: (targets: Provider[], event: MouseEvent) => void
     switchTo: (provider: Provider) => void
     refresh: () => void
+    recheck: () => void
     pin: (point: Point) => void
     moved: (slot: Slot, avoided: boolean, compact: boolean) => void
   },
@@ -76,21 +78,21 @@ export function createBar(
   root.append(el('style', '', theme + '\n' + styles), strip, panel)
   document.documentElement.append(host)
   const appearance = followTheme(host)
-  const more = button(
-    t('details'),
-    () => {
-      setOpen(panel.hidden)
-      if (!panel.hidden) actions.refresh()
-    },
-    'more',
-  )
-  more.setAttribute('aria-expanded', 'false')
-  more.setAttribute('aria-controls', panel.id)
+  function togglePanel() {
+    setOpen(panel.hidden)
+    if (!panel.hidden) actions.refresh()
+  }
+  const more = button(t('details'), togglePanel, 'more')
+  const cloud = button(t('archive'), togglePanel, 'cloud')
+  for (const b of [more, cloud]) {
+    b.setAttribute('aria-expanded', 'false')
+    b.setAttribute('aria-controls', panel.id)
+  }
   more.append(icon(Ellipsis))
   const controls = el('div', 'controls')
   const rim = el('span', 'rim')
   rim.setAttribute('aria-hidden', 'true')
-  strip.append(controls, more, rim)
+  strip.append(controls, cloud, more, rim)
   let successTimer = 0
   const awaiting = new Map<Provider, string>()
   let successId: string | undefined
@@ -129,6 +131,7 @@ export function createBar(
   function setOpen(open: boolean) {
     panel.hidden = !open
     more.setAttribute('aria-expanded', String(open))
+    cloud.setAttribute('aria-expanded', String(open))
     if (open) placement.update()
   }
   const listeners = new AbortController()
@@ -259,9 +262,7 @@ export function createBar(
     if (s.checking.size) panel.append(el('div', 'warn', t('waitHint')))
     if (!s.available.length && !s.pending.length && !s.notice)
       panel.append(el('div', 'muted', t('noTargetsHint')))
-    const cloud = el('div', 'archive')
-    cloud.append(icon(Cloud), s.archive)
-    if (s.archive) panel.append(cloud)
+    panel.append(archivePanel(cloud, s.archive, actions.recheck))
     placement.update(s.position)
     if (focused?.classList.contains('quick')) quick.focus({ preventScroll: true })
     else if (focus && !root.activeElement)
@@ -271,6 +272,17 @@ export function createBar(
   }
   return {
     render,
+    updateArchive(view: ArchiveView) {
+      // Leave the recipient buttons in place during pointer and keyboard input.
+      const previous = panel.querySelector('.archive')
+      if (!previous) return
+      const focused = previous.contains(root.activeElement)
+      const section = archivePanel(cloud, view, actions.recheck)
+      previous.replaceWith(section)
+      if (focused)
+        (section.querySelector<HTMLButtonElement>('button:enabled') ?? cloud).focus({ preventScroll: true })
+      if (!panel.hidden) placement.update()
+    },
     remove() {
       clearTimeout(successTimer)
       setGlass(false)

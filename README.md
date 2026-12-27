@@ -31,6 +31,9 @@ Prompts travel as plain text. Lists in the editor keep their structure through n
 | Orange outline | ask'em is waiting or needs you to check a destination. |
 | Red outline | Something went wrong. An archive failure alone changes the outline without marking a site. |
 | **!** on a site | Sending failed or the destination needs checking. Open **···** for details. |
+| Cloud next to **···** | Blue means checking, generating or syncing. A green check confirms loaded content. Amber flags gaps or an empty scan. Red signals a failure. A slash means automatic archiving is off. |
+
+Click the cloud or **···** to see verified turns, newly saved items, pending writes and issues for this chat. Opening an existing chat checks loaded content and fills gaps automatically. One turn may include multiple records and files. An old attachment preview cannot confirm whether the original is in the archive. Scroll up to load earlier messages. **Recheck this chat** checks the page again and retries failed writes for this conversation.
 
 While Gemini is processing your original prompt, **···** lists the sites still waiting for it to be confirmed.
 

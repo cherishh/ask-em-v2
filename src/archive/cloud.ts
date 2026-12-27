@@ -5,6 +5,28 @@ import { message, sha256 } from '../shared/model'
 import { db, type Destination, type Write } from './store'
 
 export const archiveHealth = new EventTarget()
+const changedThreads = new Set<string>()
+let changeTimer: ReturnType<typeof setTimeout> | undefined
+function changed(path: string) {
+  const hash = path.split('/')[2]
+  if (!hash) return
+  changedThreads.add(hash)
+  if (changeTimer) return
+  changeTimer = setTimeout(() => {
+    changeTimer = undefined
+    archiveHealth.dispatchEvent(new CustomEvent('change', { detail: new Set(changedThreads) }))
+    changedThreads.clear()
+  }, 180)
+}
+
+// Short-lived UI counters only. Queue membership and the destination are
+// always checked in IndexedDB, even when this worker has just restarted.
+const writes = new Map<string, number>()
+export function writtenSince(id: string, prefix: string, since: number) {
+  let count = 0
+  for (const [key, at] of writes) if (at >= since && key.startsWith(id + ':' + prefix)) count++
+  return count
+}
 export async function destination() {
   return (await db).get('destination', 'active')
 }
@@ -83,12 +105,14 @@ export async function enqueue(id: string | undefined, path: string, body: Blob, 
     )
   await tx.done
   if (old && old.sha !== sha) throw Error('归档记录冲突')
+  if (!old) changed(path)
 }
 export async function record(id: string, directory: string, value: object) {
   const body = new Blob([JSON.stringify({ v: 3, ...value })], { type: 'application/json' })
   if (body.size > 2 * 1024 * 1024) throw Error('归档记录过大')
   const sha = await sha256(await body.arrayBuffer())
   await enqueue(id, directory + '/' + sha, body, sha)
+  return sha
 }
 let active: Promise<void> | undefined
 let again = false
@@ -128,6 +152,7 @@ async function drain(force: boolean) {
     if (!dest || abort.signal.aborted) return
     const write = await store.get('outbox', path)
     if (!write || write.destination !== dest.id || (!force && write.retry > Date.now())) return
+    let uploaded = false
     try {
       // Recheck on every visit, even after a successful upload. The writer
       // can probe an exact content address, never list or read conversations.
@@ -135,6 +160,7 @@ async function drain(force: boolean) {
       if (!probe || probe.status === 404) {
         const response = await http(dest, 'PUT', write)
         if (response.status !== 201 && response.status !== 204) throw Error('HTTP ' + response.status)
+        uploaded = response.status === 201
       } else if (probe.status !== 204) throw Error('HTTP ' + probe.status)
       delete write.error
       count++
@@ -158,6 +184,13 @@ async function drain(force: boolean) {
     if (write.error) await queue.put(write, path)
     else await queue.delete(path)
     await tx.done
+    if (uploaded) {
+      const key = dest.id + ':' + path
+      writes.delete(key)
+      writes.set(key, Date.now())
+      if (writes.size > 4096) writes.delete(writes.keys().next().value!)
+    }
+    changed(path)
   }
   for (let i = 0; i < keys.length; i += 4) {
     if (abort.signal.aborted || Date.now() - started > 150000) break
@@ -165,7 +198,6 @@ async function drain(force: boolean) {
   }
   if (count || failed) {
     void log({ event: 'archive_write', count, failed, ms: Date.now() - started })
-    archiveHealth.dispatchEvent(new Event('change'))
   }
 }
 export async function progress() {

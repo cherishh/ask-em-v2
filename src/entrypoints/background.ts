@@ -14,7 +14,7 @@ import {
   enableArchive,
 } from '../archive/cloud'
 import { findGroup, linksChanged } from '../background/library'
-import { saveMedia, saveTurn } from '../archive/records'
+import { saveMedia, saveTurn, threadProgress } from '../archive/records'
 import { changeRecent, openRecent, recent, refreshTitles, remember, watchTitles } from '../background/recent'
 import { deliveries, progressAttempt } from '../background/attempts'
 import { finish, receiveEvidence, submit, switchTo } from '../background/delivery'
@@ -29,6 +29,7 @@ import {
   message,
   providers,
   sameThread,
+  threadKey,
   type Settings,
 } from '../shared/model'
 import type { Refresh, Request } from '../shared/protocol'
@@ -195,6 +196,9 @@ async function receive(req: Request, sender: chrome.runtime.MessageSender) {
       if (bytes?.length && bytes.length < maxBytes) return { bytes: encode(bytes), mime }
       return
     }
+    case 'archiveProgress':
+      if (!sameThread(page.thread, req.thread)) throw Error('会话已切换')
+      return threadProgress(req)
     case 'archiveMedia':
     case 'observed':
       if (!sameThread(page.thread, req.thread)) throw Error('会话已切换')
@@ -238,8 +242,14 @@ export default defineBackground(() => {
     void chrome.tabs.sendMessage(tabId, { type: 'activated' }).catch(() => {})
   })
   linksChanged.addEventListener('change', () => void refreshTabs())
-  archiveHealth.addEventListener('change', async () => {
-    await refreshTabs({ type: 'archiveChanged', archive: await progress() })
+  archiveHealth.addEventListener('change', async (event) => {
+    const changed = (event as CustomEvent<Set<string>>).detail
+    const tabs = await chrome.tabs.query({ url: siteMatches })
+    for (const { id, url } of tabs) {
+      const thread = url && identify(url)?.thread
+      if (id && thread && changed.has(await threadKey(thread)))
+        void chrome.tabs.sendMessage(id, { type: 'archiveChanged' } satisfies Refresh).catch(() => {})
+    }
   })
   chrome.storage.local.onChanged.addListener((changes) => {
     if (changes.popupTheme)

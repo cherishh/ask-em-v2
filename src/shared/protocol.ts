@@ -51,6 +51,7 @@ export type Request =
   | Obstruction
   | Evidence
   | { type: 'context'; thread?: Thread; submission?: string; recheck?: boolean }
+  | { type: 'archiveProgress'; destination: string; thread: Thread; since: number; retry?: boolean }
   | { type: 'stage'; id: string; sha: string; offset: number; bytes: string }
   | { type: 'read'; id: string; sha: string; offset: number }
   | { type: 'submit'; intent: Intent }
@@ -89,6 +90,13 @@ export type Request =
   | { type: 'openRecent'; group: string; target: Provider }
   | { type: 'diagnostic'; entry: Diagnostic }
   | { type: 'status' | 'flush' | 'logs' | 'clearLogs' }
+export type ThreadProgress = {
+  pending: number
+  pendingTurns: string[]
+  failure?: string
+  written: number
+  inputs: { turn: string; missing: boolean }[]
+}
 export type ArchiveStatus = {
   automatic: boolean
   destination?: string
@@ -100,7 +108,7 @@ export type Refresh =
   | { type: 'linked' }
   | { type: 'activated' }
   | { type: 'recheck'; id: string; pageId: string }
-  | { type: 'archiveChanged'; archive: ArchiveStatus }
+  | { type: 'archiveChanged' }
   | { type: 'paletteChanged'; palette: Palette }
   | { type: 'positionChanged'; position: Position }
 export type Status = ArchiveStatus & {

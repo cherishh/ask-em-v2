@@ -56,15 +56,18 @@ async function download(thread: Thread, item: Download): Promise<Material | unde
   return { file: new File(parts, item.name, { type }), via: 'download' }
 }
 
-export function mediaCollector() {
+export function mediaCollector(changed: () => void) {
   const checked = new Map<string, number>()
-  const jobs = new Map<string, { attempts: number; next: number }>()
+  type Job = { attempts: number; next: number; version: string; name?: string }
+  const jobs = new Map<string, Map<string, Job>>()
+  const fetching = new Set<string>()
   const downloads = new Map<string, Download>()
   let generation = 0
   function clear() {
     generation++
     checked.clear()
     jobs.clear()
+    fetching.clear()
     downloads.clear()
   }
   function observe(files: Download[]) {
@@ -88,18 +91,20 @@ export function mediaCollector() {
     const current = () =>
       live === generation && sameThread(identify(location.href)?.thread, thread) && !unsafePage()
     const submit = (slot: string, version: string, read: () => Promise<Material | undefined>) => {
-      const tag = JSON.stringify([key, slot, version])
-      let job = jobs.get(tag)
+      const slots = jobs.get(key) ?? new Map<string, Job>()
+      jobs.set(key, slots)
+      let job = slots.get(slot)
+      if (job?.version !== version) job = undefined
       if (job && (job.next > Date.now() || job.attempts >= 4)) return
-      job = { next: Infinity, attempts: (job?.attempts ?? 0) + 1 }
-      jobs.set(tag, job)
+      job = { next: Infinity, attempts: (job?.attempts ?? 0) + 1, version }
+      slots.set(slot, job)
       const attempt = job
       void (async () => {
         const data = await read()
         if (!data || !current()) throw Error('unavailable')
         const id = crypto.randomUUID()
         const [file] = await stageFiles(id, [data.file])
-        if (!current() || !file) return
+        if (!current() || !file || slots.get(slot) !== attempt) throw Error('unavailable')
         await ask({
           type: 'archiveMedia',
           destination,
@@ -112,9 +117,14 @@ export function mediaCollector() {
           width: data.width,
           height: data.height,
         })
-      })().catch(() => {
-        attempt.next = Date.now() + 3000 * attempt.attempts
-      })
+        attempt.name = file.name
+      })()
+        .catch(() => {
+          attempt.next = Date.now() + 3000 * attempt.attempts
+        })
+        .finally(() => {
+          if (current()) changed()
+        })
     }
     const { provider } = thread
     if (provider === 'gemini' || provider === 'chatgpt') {
@@ -193,6 +203,7 @@ export function mediaCollector() {
         // chat when an eligible turn has a published card but no source.
         if (!match?.artifacts?.length && (checked.get(key) ?? 0) < Date.now()) {
           checked.set(key, Infinity)
+          fetching.add(key)
           void readPublished(thread, key)
             .then((row) => {
               if (!current()) return
@@ -201,6 +212,12 @@ export function mediaCollector() {
             })
             .catch(() => {
               if (current()) checked.set(key, Date.now() + 120000)
+            })
+            .finally(() => {
+              if (current()) {
+                fetching.delete(key)
+                changed()
+              }
             })
         }
       }
@@ -229,7 +246,32 @@ export function mediaCollector() {
       }
     }
   }
-  return { clear, scan, observe, recheck: () => jobs.clear() }
+  function status(key: string, references: string[]) {
+    const slots = jobs.get(key)
+    const available = new Set<string>()
+    let reading = fetching.has(key)
+    for (const [slot, job] of slots ?? []) {
+      if (job.name !== undefined) {
+        available.add(slot)
+        available.add(job.name)
+        if (slot.startsWith('artifact-')) available.add('Artifact')
+      } else if (job.next === Infinity) reading = true
+    }
+    const media = references.filter((ref) => !available.has(ref)).length
+    return { reading, media, captured: available.size > 0 }
+  }
+  return {
+    clear,
+    scan,
+    observe,
+    status,
+    recheck: () => {
+      for (const slots of jobs.values())
+        for (const job of slots.values())
+          if (job.name !== undefined || job.next !== Infinity) job.version = ''
+      for (const key of checked.keys()) if (!fetching.has(key)) checked.delete(key)
+    },
+  }
 }
 
 async function readPublished(thread: Thread, key: string) {

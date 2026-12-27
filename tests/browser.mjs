@@ -297,9 +297,9 @@ async function iconBar(p) {
   const bar = p.locator('#askem-2 .bar')
   const width = async () => (await bar.boundingBox()).width
   const initial = await width()
-  assert.ok(initial <= 210)
+  assert.ok(initial <= 240)
   assert.equal(await bar.textContent(), '')
-  assert.equal(await bar.getByRole('button').count(), 6)
+  assert.equal(await bar.getByRole('button').count(), 7)
   assert.equal(await bar.locator('.logo').count(), 4)
   assert.ok((await bar.locator('.more').boundingBox()).x > (await bar.locator('.quick').boundingBox()).x)
   assert.equal(await bar.getByRole('button', { pressed: true }).count(), 0)
@@ -421,7 +421,7 @@ async function popupThemes(popup, page) {
       'indicator palette mismatch',
     )
     assert.equal(await host.locator('.lens, .light, #askem-bevel').count(), palette === 'glass' ? 3 : 0)
-    assert.equal((await host.locator('.bar').boundingBox()).width, 207)
+    assert.equal((await host.locator('.bar').boundingBox()).width, 239)
   }
   assert.equal(await trigger.innerText(), '液态玻璃')
   const settings = () => popup.evaluate(async () => (await chrome.storage.local.get('settings')).settings)
@@ -1320,6 +1320,14 @@ async function standaloneArchive(popup) {
   const checked = probes.length
   await visit()
   await check(() => archive.has(removed) && archive.has(asset), 'did not repair missing turn and image')
+  const cloud = p.locator('#askem-2 .cloud')
+  const summary = p.locator('#askem-2 .archive')
+  await p.locator('#askem-2 .cloud[data-phase=synced]').waitFor()
+  await cloud.click()
+  await summary.waitFor()
+  assert.match(await summary.innerText(), /完整归档 2 \/ 2 轮/)
+  assert.match(await summary.innerText(), /新增 2 项/)
+  await p.keyboard.press('Escape')
   await wait(800)
   assert.ok(probes.slice(checked).includes(mediaKey), 'did not verify previously archived media')
   assert.deepEqual(
@@ -1337,6 +1345,14 @@ async function standaloneArchive(popup) {
     0,
     'unchanged visit uploaded again',
   )
+  await p.locator('#askem-2 .cloud[data-phase=synced]').waitFor()
+  assert.doesNotMatch(await summary.textContent(), /新增/)
+  const beforeRetry = probes.length
+  await p.locator('#askem-2 .more').click()
+  await summary.locator('.archive-recheck').click()
+  await check(() => probes.slice(beforeRetry).includes(removed), 'recheck skipped the current chat')
+  await p.locator('#askem-2 .cloud[data-phase=synced]').waitFor()
+  await p.keyboard.press('Escape')
   // Leave stale DOM mounted for longer than the settling delay.
   await p.evaluate(() => {
     history.pushState({}, '', '/app/another')
@@ -1344,6 +1360,7 @@ async function standaloneArchive(popup) {
   })
   await wait(1650)
   assert.equal(items('another', 'turns').length, 0, 'old DOM crossed a thread switch')
+  assert.notEqual(await cloud.getAttribute('data-phase'), 'synced')
   await p
     .locator('#chat')
     .evaluate(
@@ -1352,6 +1369,7 @@ async function standaloneArchive(popup) {
           '<div id="q"><user-query>new question</user-query><model-response data-is-streaming="true">in progress</model-response></div>'),
     )
   await wait(900)
+  assert.equal(await cloud.getAttribute('data-phase'), 'streaming')
   await p.locator('model-response').evaluate((node) => {
     node.removeAttribute('data-is-streaming')
     node.textContent = 'new complete'
@@ -1409,7 +1427,8 @@ async function archiveIsolation(popup) {
   await button(off, 'chatgpt').click()
   await send(off, 'private while off', true)
   await off.locator('#askem-2 .bar[data-state=success]').waitFor({ timeout: 9000 })
-  assert.equal(await off.locator('#askem-2 .archive').count(), 0)
+  assert.equal(await off.locator('#askem-2 .cloud').getAttribute('data-phase'), 'off')
+  assert.equal(await off.locator('#askem-2 .archive').textContent(), '自动归档已关闭')
   assert.equal((await connection()).pending, 0)
   blocked = false
   archive.clear()
@@ -1589,6 +1608,8 @@ try {
   await g
     .locator('#askem-2 .bar[data-state=error] .more[aria-description="归档失败，等待重试"]')
     .waitFor({ timeout: 4000 })
+  assert.equal(await g.locator('#askem-2 .cloud').getAttribute('data-phase'), 'failed')
+  assert.match(await g.locator('#askem-2 .archive').textContent(), /HTTP 503/)
   assert.equal(await g.locator('#askem-2 .bar [data-issue]').count(), 0)
   const queue = await worker.evaluate(async () => {
     const db = await new Promise((resolve) => {
