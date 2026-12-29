@@ -19,8 +19,8 @@
     position: relative;
     display: flex;
     align-items: center;
-    gap: 2px;
-    padding: 4px;
+    gap: var(--bar-gap);
+    padding: var(--bar-pad);
     user-select: none;
     background: var(--paper);
     border-radius: var(--radius);
@@ -29,8 +29,8 @@
     --edge: var(--ink-divider);
   }
   & .bar button {
-    width: 30px;
-    height: 30px;
+    width: var(--bar-button);
+    height: var(--bar-button);
     padding: 0;
     z-index: 1;
     border-radius: var(--cap);
@@ -74,10 +74,6 @@
     background: #d52537;
     color: white;
   }
-}
-:host([data-compact]:not([data-palette='glass'])) .bar button {
-  width: 24px;
-  height: 26px;
 }
 :host([data-palette='classic']) {
   --paper: linear-gradient(172deg, light-dark(#fffdf7, #353129), var(--surface) 87%);

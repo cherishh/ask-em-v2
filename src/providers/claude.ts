@@ -1,5 +1,5 @@
 import { sendLabel } from './labels'
-import { changeFiles, composer, elements, turn, unique, attachmentButtons, type Site } from './dom'
+import { changeFiles, composer, elements, turn, unique, userText, attachmentButtons, type Site } from './dom'
 export const claude: Site = {
   composer() {
     const ed = unique(
@@ -37,7 +37,11 @@ export const claude: Site = {
       if (!key) return []
       const reply = replies.get(key + '-hub-reply')
       const blocks = reply && elements('.standard-markdown', reply)
-      return [turn(key, user, blocks?.length ? blocks : reply)]
+      const row = turn(key, user, blocks?.length ? blocks : reply)
+      if (!row.question.trim()) row.question = userText(user)
+      if (user.closest('[data-turn-key]')?.querySelector('[data-testid="file-thumbnail"]'))
+        row.hasUploads = true
+      return [row]
     })
   },
 }

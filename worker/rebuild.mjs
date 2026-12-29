@@ -48,13 +48,29 @@ export function reconstruct(records) {
     if (!turns.has(key)) turns.set(key, { key, at: r.capturedAt, versions: [], media: [] })
     const entry = turns.get(key)
     if (r.previous) entry.previous = r.previous
-    if (r.role === 'user') entry.prompt = r
-    else if (r.file) entry.media.push(r)
+    if (r.role === 'user' && r.source === 'history') {
+      entry.inputs ??= new Map()
+      entry.expected = Math.max(entry.expected ?? 0, r.count ?? r.payload.files.length)
+      entry.inputText = r.payload.text
+      for (const [index, file] of r.payload.files.entries()) {
+        const slot = r.slot ?? index
+        const saved = entry.inputs.get(slot)
+        if (!saved || saved.preview || !file.preview) entry.inputs.set(slot, file)
+      }
+    } else if (r.role === 'user') {
+      if (!entry.prompt?.payload.files.length || r.payload.files.length) entry.prompt = r
+    } else if (r.file) entry.media.push(r)
     else entry.versions.push(r)
   }
   const messages = []
   const { ordered, uncertain } = orderTurns(turns)
-  for (const { key, at, prompt, versions, media } of ordered) {
+  for (const { key, at, prompt, versions, media, inputs, expected, inputText } of ordered) {
+    // Prefer a complete native submission. Otherwise combine independent
+    // recoveries by position, letting a full file supersede its preview.
+    const recovered = [...(inputs ?? [])].sort(([a], [b]) => a - b).map(([, file]) => file)
+    const uploads = prompt?.payload.files.length ? prompt.payload.files : recovered
+    const incompleteInputs =
+      !prompt?.payload.files.length && (uploads.some((f) => f.preview) || uploads.length < (expected ?? 0))
     const cleaned =
       thread.provider === 'gemini'
         ? versions.map((v) => {
@@ -99,12 +115,12 @@ export function reconstruct(records) {
       key,
       at,
       role: 'user',
-      text: prompt?.payload.text ?? question ?? '',
-      incomplete: !prompt?.payload.files.length && !prompt?.payload.text && !question,
-      files: prompt?.payload.files ?? [],
+      text: prompt?.payload.text ?? question ?? inputText ?? '',
+      incomplete: !uploads.length && !prompt?.payload.text && !question && !inputText,
+      files: uploads,
       missingAttachments:
-        prompt?.missingAttachments ||
-        (!prompt?.payload.files.length && versions.some((v) => v.turn.hasUploads)),
+        incompleteInputs ||
+        (!uploads.length && (!!prompt?.missingAttachments || versions.some((v) => v.turn.hasUploads))),
     })
     messages.push({
       key,
@@ -160,7 +176,10 @@ export function render(conversation, assets) {
           ? '<details><summary>Source</summary><pre>' + source + '</pre></details>'
           : '<pre>' + source + '</pre>'
     }
-    return '<figure>' + preview + link + '</figure>'
+    const notice = f.preview
+      ? '<p class="warn">Preview only · The original may be higher resolution.</p>'
+      : ''
+    return '<figure>' + notice + preview + link + '</figure>'
   }
   const content = conversation.messages
     .map(

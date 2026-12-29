@@ -14,9 +14,10 @@ import {
   enableArchive,
 } from '../archive/cloud'
 import { findGroup, linksChanged } from '../background/library'
-import { saveMedia, saveTurn } from '../archive/records'
+import { recoverInput, saveMedia, saveTurn, threadProgress } from '../archive/records'
 import { changeRecent, openRecent, recent, refreshTitles, remember, watchTitles } from '../background/recent'
-import { finish, submit, switchTo } from '../background/delivery'
+import { deliveries, progressAttempt } from '../background/attempts'
+import { finish, receiveEvidence, submit, switchTo } from '../background/delivery'
 import { stage, readChunk, cleanup } from '../background/files'
 import { showRewriteNote } from '../background/upgrade'
 import {
@@ -28,6 +29,7 @@ import {
   message,
   providers,
   sameThread,
+  threadKey,
   type Settings,
 } from '../shared/model'
 import type { Refresh, Request } from '../shared/protocol'
@@ -127,15 +129,22 @@ async function receive(req: Request, sender: chrome.runtime.MessageSender) {
       position,
       palette: paletteFor(popupTheme),
       group,
+      deliveries:
+        prefs.enabled && req.thread && sameThread(page.thread, req.thread)
+          ? await deliveries(group, tab, page.provider, req.submission, req.recheck)
+          : [],
       ...(await progress()),
     }
   }
   if (!prefs.enabled) throw Error('已暂停')
   switch (req.type) {
+    case 'evidence':
+      if (req.thread && !sameThread(req.thread, page.thread)) return false
+      return receiveEvidence(req, tab, page.provider)
     case 'obstruction': {
       if (req.target !== page.provider) return
-      const attempt = await (await db).get('attempts', req.id + ':' + req.target)
-      if (!attempt?.dispatched || attempt.tab !== tab || attempt.result) return
+      const attempt = await progressAttempt(req.id, page.provider, tab, req)
+      if (!attempt) return
       void log({
         event: req.blocked ? 'modal_wait' : 'modal_cleared',
         provider: page.provider,
@@ -187,13 +196,19 @@ async function receive(req: Request, sender: chrome.runtime.MessageSender) {
       if (bytes?.length && bytes.length < maxBytes) return { bytes: encode(bytes), mime }
       return
     }
+    case 'archiveProgress':
+      if (!sameThread(page.thread, req.thread)) throw Error('会话已切换')
+      return threadProgress(req)
     case 'archiveMedia':
+    case 'archiveInput':
     case 'observed':
       if (!sameThread(page.thread, req.thread)) throw Error('会话已切换')
+      if (req.type === 'archiveInput') return recoverInput(tab, req)
       return req.type === 'observed' ? saveTurn(req) : saveMedia(tab, req)
     case 'switch':
       void log({ event: 'switch_tab', provider: page.provider, targets: [req.target], trace: req.submitId })
-      if (sameThread(page.thread, req.thread)) return switchTo(req.thread, req.target, tab, req.submitId)
+      if (!sameThread(page.thread, req.thread)) throw Error('来源会话已变更')
+      return switchTo(req.thread, req.target, tab, req.submitId)
   }
   throw Error('请求不支持')
 }
@@ -229,8 +244,14 @@ export default defineBackground(() => {
     void chrome.tabs.sendMessage(tabId, { type: 'activated' }).catch(() => {})
   })
   linksChanged.addEventListener('change', () => void refreshTabs())
-  archiveHealth.addEventListener('change', async () => {
-    await refreshTabs({ type: 'archiveChanged', archive: await progress() })
+  archiveHealth.addEventListener('change', async (event) => {
+    const changed = (event as CustomEvent<Set<string>>).detail
+    const tabs = await chrome.tabs.query({ url: siteMatches })
+    for (const { id, url } of tabs) {
+      const thread = url && identify(url)?.thread
+      if (id && thread && changed.has(await threadKey(thread)))
+        void chrome.tabs.sendMessage(id, { type: 'archiveChanged' } satisfies Refresh).catch(() => {})
+    }
   })
   chrome.storage.local.onChanged.addListener((changes) => {
     if (changes.popupTheme)

@@ -164,6 +164,16 @@
                 id +
                 '-hub-reply">Answer</div>',
         )
+        // Render user attachment evidence independently of the cleared composer.
+        const bubble = chat
+          .querySelectorAll('user-query,[data-testid=user-message],[data-accepted-prompt-id]')
+          .item(window.sent.length - 1)
+        for (const file of submitted) {
+          const preview = document.createElement('span')
+          preview.dataset.testid = 'attachment'
+          preview.ariaLabel = file.name
+          bubble?.prepend(preview)
+        }
         record.sizes = await Promise.all(submitted.map(async (f) => (await f.arrayBuffer()).byteLength))
       }
       update()

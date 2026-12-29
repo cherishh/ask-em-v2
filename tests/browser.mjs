@@ -297,9 +297,9 @@ async function iconBar(p) {
   const bar = p.locator('#askem-2 .bar')
   const width = async () => (await bar.boundingBox()).width
   const initial = await width()
-  assert.ok(initial <= 210)
+  assert.ok(initial <= 200)
   assert.equal(await bar.textContent(), '')
-  assert.equal(await bar.getByRole('button').count(), 6)
+  assert.equal(await bar.getByRole('button').count(), 7)
   assert.equal(await bar.locator('.logo').count(), 4)
   assert.ok((await bar.locator('.more').boundingBox()).x > (await bar.locator('.quick').boundingBox()).x)
   assert.equal(await bar.getByRole('button', { pressed: true }).count(), 0)
@@ -421,7 +421,7 @@ async function popupThemes(popup, page) {
       'indicator palette mismatch',
     )
     assert.equal(await host.locator('.lens, .light, #askem-bevel').count(), palette === 'glass' ? 3 : 0)
-    assert.equal((await host.locator('.bar').boundingBox()).width, 207)
+    assert.equal((await host.locator('.bar').boundingBox()).width, 200)
   }
   assert.equal(await trigger.innerText(), '液态玻璃')
   const settings = () => popup.evaluate(async () => (await chrome.storage.local.get('settings')).settings)
@@ -857,6 +857,138 @@ async function extendedSites(worker) {
     'PASS background DeepSeek and Manus, modal waiting and recovery, reverse follow-ups, two attachments, archive',
   )
 }
+async function sidebar(page, provider, text) {
+  await page.bringToFront()
+  await page.evaluate(
+    ({ provider, text }) => {
+      const source = provider === 'gemini'
+      const link = document.createElement('a')
+      link.id = 'sidebar'
+      link.textContent = 'Previous conversation'
+      link.href = source ? '/app/previous' : '/chat/previous'
+      link.onclick = (event) => {
+        event.preventDefault()
+        history.pushState({}, '', link.href)
+        document.querySelector('[role=textbox]').replaceChildren()
+        const chat = document.querySelector('#chat')
+        chat.innerHTML = source
+          ? '<div id="old"><user-query></user-query><model-response>Earlier reply</model-response></div>'
+          : '<div data-turn-key="old"><div data-testid="user-message"></div></div><div data-turn-key="old-hub-reply">Earlier reply</div>'
+        chat.querySelector('user-query,[data-testid=user-message]').textContent = text
+      }
+      document.body.prepend(link)
+    },
+    { provider, text },
+  )
+  await page.locator('#sidebar').click()
+}
+
+async function confirmationChecks(popup) {
+  const recent = async () =>
+    popup.evaluate(async () => {
+      const { value } = await chrome.runtime.sendMessage({ type: 'recent' })
+      return value.groups[0]?.sites.find((s) => s.provider === 'claude')?.status
+    })
+  const events = async () =>
+    popup.evaluate(async () => (await chrome.runtime.sendMessage({ type: 'logs' })).value)
+  const modes = [
+    'source',
+    'pending',
+    'redirect',
+    'reload',
+    'local',
+    'list',
+    'unpainted',
+    'filesOnly',
+    'substring',
+  ]
+  if (process.env.ASKEM_SLOW_TEST) modes.push('late')
+  for (const mode of modes) {
+    const previous = new Set(pages())
+    const page = await ctx.newPage()
+    await page.goto('https://gemini.google.com/app')
+    await button(page, 'claude').click()
+    const editor = page.locator('[role=textbox]')
+    if (mode === 'pending') await page.evaluate(() => (window.coldGemini = true))
+    if (mode === 'source') await editor.evaluate((e) => (e.onkeydown = (event) => event.preventDefault()))
+    if (['late', 'filesOnly', 'substring'].includes(mode))
+      await page.locator('input[type=file]').setInputFiles('tmp/e2e-files/image.png')
+    const q = mode === 'filesOnly' ? '' : mode === 'list' ? '1. first\n2. second' : 'ok'
+    const before = (await events()).filter((e) => e.event === 'dispatch').length
+    if (mode === 'unpainted')
+      await page.evaluate(
+        () =>
+          (window.renderedQuestion =
+            '<div class="query-text-line" style="content-visibility:hidden"><span>ok</span><button>Ignore</button></div>'),
+      )
+    await send(page, q)
+    const opened = () => pages().filter((p) => p !== page && !previous.has(p))
+    if (mode === 'pending') {
+      await page.locator('#askem-2 .bar[data-state=waiting]').waitFor({ timeout: 5000 })
+      assert.match(await page.locator('#askem-2 .panel').textContent(), /等待当前页确认.*Claude/)
+      assert.equal(opened().length, 0)
+      await page.evaluate(() => window.acknowledge())
+    }
+    if (mode === 'source') {
+      await sidebar(page, 'gemini', 'ok')
+      await wait(750)
+      assert.equal((await sent(page)).length, 0)
+      assert.equal(
+        (await events()).filter((e) => e.event === 'dispatch').length,
+        before,
+        'ignored Enter must not dispatch',
+      )
+      assert.equal(opened().length, 0)
+    } else {
+      await check(() => opened().some((p) => p.url().includes('claude.ai/chat/')), 'missing target')
+      const [target] = opened()
+      await target.waitForFunction(() => !!window.paintTurn, null, { polling: 100, timeout: 5000 })
+      if (['redirect', 'filesOnly', 'substring'].includes(mode)) {
+        await sidebar(
+          target,
+          'claude',
+          mode === 'filesOnly' ? 'unrelated' : mode === 'substring' ? 'book a hotel' : 'ok',
+        )
+        await check(async () => (await recent()) === 'uncertain', 'wrong conversation accepted')
+        assert.equal(await button(page, 'claude').isDisabled(), true)
+        await page
+          .locator('#askem-2 .panel .row[aria-label*="Claude"]:disabled')
+          .waitFor({ state: 'attached', timeout: 3000 })
+      } else {
+        if (mode === 'reload') await page.reload()
+        if (mode === 'local') await send(page, 'local only')
+        if (mode === 'list')
+          await target.evaluate(() => (window.renderedQuestion = '<ol><li>first</li><li>second</li></ol>'))
+        await page.locator('#askem-2 .bar[data-state=sending]').waitFor({ timeout: 3000 })
+        const row = page.locator('#askem-2 .panel .row[aria-label*="Claude"]')
+        await row.waitFor({ state: 'attached', timeout: 3000 })
+        if (mode === 'late') {
+          await page
+            .locator('#askem-2 .bar[data-state=waiting] [data-provider=claude][data-issue=waiting]')
+            .waitFor({ timeout: 10000 })
+          assert.ok((await row.textContent()).includes('等待页面确认'))
+          await check(async () => (await recent()) === 'uncertain', 'timeout not saved', 150000)
+          await page.reload()
+          await page.locator('#askem-2 .bar[data-state=waiting]').waitFor({ timeout: 3000 })
+          await page.locator('#askem-2 .more').click()
+          await row.click({ timeout: 3000 })
+          await check(
+            async () => !(await target.evaluate(() => document.hidden)),
+            'could not switch to candidate',
+          )
+        }
+        await target.evaluate(() => window.paintTurn())
+        await check(
+          async () => (await recent()) === 'confirmed' && (await button(page, 'claude').isEnabled()),
+          'missed ' + mode + ' confirmation',
+        )
+        assert.equal((await sent(target)).length, 1)
+      }
+    }
+    for (const p of pages().filter((p) => !previous.has(p))) await p.close()
+  }
+  console.log('PASS source and target navigation, reload, solo follow-up, list evidence', modes)
+}
 async function chatgptFirstTurn(popup) {
   await ctx.addInitScript(() => {
     if (location.hostname === 'claude.ai') window.delayFirstTurn = true
@@ -869,7 +1001,8 @@ async function chatgptFirstTurn(popup) {
     submit.onclick = () => {
       // ChatGPT mounts the accepted prompt before it assigns the permanent URL.
       history.replaceState({}, '', '/c/local-chatgpt%3A12345678-1234-1234-1234-123456789abc')
-      document.querySelector('[role=textbox]').replaceChildren()
+      document.querySelector('[role=textbox]').innerHTML =
+        '<p data-empty-paragraph="true"><span class="ProseMirror-widget" contenteditable="false" aria-hidden="true" inert>Suggested follow-up</span><br></p>'
       document.querySelector('#chat').innerHTML = '<div data-accepted-prompt-id="one">first</div>'
     }
   })
@@ -1026,6 +1159,9 @@ async function sourceConfirmation() {
   })
   await noDelivery()
   await chat.evaluate((el) => el.firstElementChild.remove())
+  await noDelivery()
+  // A single unrelated row still doesn't prove that the new draft was sent.
+  await chat.locator('[data-testid=user-message]').evaluate((el) => (el.textContent = 'edited draft'))
   await source.locator('#askem-2 .bar[data-state=success]').waitFor({ timeout: 8000 })
   const targets = pages().filter((p) => !previous.has(p))
   assert.equal(targets.length, 1)
@@ -1184,6 +1320,14 @@ async function standaloneArchive(popup) {
   const checked = probes.length
   await visit()
   await check(() => archive.has(removed) && archive.has(asset), 'did not repair missing turn and image')
+  const cloud = p.locator('#askem-2 .cloud')
+  const summary = p.locator('#askem-2 .archive')
+  await p.locator('#askem-2 .cloud[data-phase=synced]').waitFor()
+  await cloud.click()
+  await summary.waitFor()
+  assert.match(await summary.innerText(), /完整归档 2 \/ 2 轮/)
+  assert.match(await summary.innerText(), /新增 2 项/)
+  await p.keyboard.press('Escape')
   await wait(800)
   assert.ok(probes.slice(checked).includes(mediaKey), 'did not verify previously archived media')
   assert.deepEqual(
@@ -1201,6 +1345,14 @@ async function standaloneArchive(popup) {
     0,
     'unchanged visit uploaded again',
   )
+  await p.locator('#askem-2 .cloud[data-phase=synced]').waitFor()
+  assert.doesNotMatch(await summary.textContent(), /新增/)
+  const beforeRetry = probes.length
+  await p.locator('#askem-2 .more').click()
+  await summary.locator('.archive-recheck').click()
+  await check(() => probes.slice(beforeRetry).includes(removed), 'recheck skipped the current chat')
+  await p.locator('#askem-2 .cloud[data-phase=synced]').waitFor()
+  await p.keyboard.press('Escape')
   // Leave stale DOM mounted for longer than the settling delay.
   await p.evaluate(() => {
     history.pushState({}, '', '/app/another')
@@ -1208,6 +1360,7 @@ async function standaloneArchive(popup) {
   })
   await wait(1650)
   assert.equal(items('another', 'turns').length, 0, 'old DOM crossed a thread switch')
+  assert.notEqual(await cloud.getAttribute('data-phase'), 'synced')
   await p
     .locator('#chat')
     .evaluate(
@@ -1216,6 +1369,7 @@ async function standaloneArchive(popup) {
           '<div id="q"><user-query>new question</user-query><model-response data-is-streaming="true">in progress</model-response></div>'),
     )
   await wait(900)
+  assert.equal(await cloud.getAttribute('data-phase'), 'streaming')
   await p.locator('model-response').evaluate((node) => {
     node.removeAttribute('data-is-streaming')
     node.textContent = 'new complete'
@@ -1273,7 +1427,11 @@ async function archiveIsolation(popup) {
   await button(off, 'chatgpt').click()
   await send(off, 'private while off', true)
   await off.locator('#askem-2 .bar[data-state=success]').waitFor({ timeout: 9000 })
-  assert.equal(await off.locator('#askem-2 .archive').count(), 0)
+  assert.equal(await off.locator('#askem-2 .cloud').getAttribute('data-phase'), 'off')
+  assert.ok(await off.locator('#askem-2 .cloud').isHidden())
+  assert.equal(await off.locator('#askem-2 .bar').getByRole('button').count(), 6)
+  assert.equal((await off.locator('#askem-2 .bar').boundingBox()).width, 173)
+  assert.equal(await off.locator('#askem-2 .archive').textContent(), '自动归档已关闭')
   assert.equal((await connection()).pending, 0)
   blocked = false
   archive.clear()
@@ -1453,6 +1611,8 @@ try {
   await g
     .locator('#askem-2 .bar[data-state=error] .more[aria-description="归档失败，等待重试"]')
     .waitFor({ timeout: 4000 })
+  assert.equal(await g.locator('#askem-2 .cloud').getAttribute('data-phase'), 'failed')
+  assert.match(await g.locator('#askem-2 .archive').textContent(), /HTTP 503/)
   assert.equal(await g.locator('#askem-2 .bar [data-issue]').count(), 0)
   const queue = await worker.evaluate(async () => {
     const db = await new Promise((resolve) => {
@@ -1668,6 +1828,7 @@ try {
   await sourceConfirmation()
   await richListDrafts()
   await chatgptFirstTurn(popup)
+  await confirmationChecks(popup)
   assert.deepEqual(errors, [])
   console.log('PASS MV3 simulated sites', queue)
 } catch (err) {

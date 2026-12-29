@@ -1,6 +1,15 @@
 import { db } from '../archive/store'
 import { enqueue } from '../archive/cloud'
-import { chunkSize, decode, encode, fileLimit, totalLimit, sha256, type Packet } from '../shared/model'
+import {
+  attemptLifetime,
+  chunkSize,
+  decode,
+  encode,
+  fileLimit,
+  totalLimit,
+  sha256,
+  type Packet,
+} from '../shared/model'
 
 export async function stage(tab: number, id: string, sha: string, offset: number, bytes: string) {
   const store = await db
@@ -41,7 +50,7 @@ export async function readChunk(tab: number, id: string, sha: string, offset: nu
 }
 export async function cleanup() {
   const store = await db
-  const before = Date.now() - 3600000
+  const before = Date.now() - attemptLifetime
   for (const key of await store.getAllKeys('files')) {
     const file = await store.get('files', key)
     if (file && file.created < before) await store.delete('files', key)

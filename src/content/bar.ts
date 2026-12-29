@@ -1,5 +1,7 @@
 import { issueText, locale, t } from '../i18n'
-import { ArrowUpRight, BookmarkCheck, CheckCheck, Cloud, Ellipsis, X } from 'lucide'
+import { ArrowUpRight, BookmarkCheck, CheckCheck, Ellipsis, X } from 'lucide'
+import { archivePanel } from './archive-panel'
+import type { ArchiveView } from './archive-status'
 import {
   labels,
   orderedProviders,
@@ -22,14 +24,16 @@ interface BarState {
   providerOrder?: Provider[]
   available: Provider[]
   targets: Provider[]
+  verifying?: Provider[]
   group?: Group
   results: Partial<Record<Provider, Result>>
+  attemptIds: ReadonlyMap<Provider, string>
   pending: Provider[]
-  hint?: Provider
+  checking: ReadonlySet<Provider>
   blocked: ReadonlySet<Provider>
+  unavailable: ReadonlySet<Provider>
   notice: string
-  archive: string
-  archiveIssue?: 'failure'
+  archive: ArchiveView
   position: Position
   palette: Palette
   appearance: Appearance
@@ -39,14 +43,15 @@ function list(sites: Provider[]) {
   return new Intl.ListFormat(locale, { style: 'short', type: 'unit' }).format(sites.map((p) => labels[p]))
 }
 function deliveryState(s: BarState) {
+  if (s.verifying) return { state: 'waiting', tip: t('sourcePending', list(s.verifying)) }
   const results = Object.values(s.results)
   if (s.notice || results.some((r) => r?.outcome === 'unsent'))
     return { state: 'error', tip: t('checkDelivery') }
   if (results.some((r) => r?.outcome === 'uncertain')) return { state: 'waiting', tip: t('verifyDelivery') }
   for (const p of s.blocked) return { state: 'waiting', tip: t('modalSite', labels[p]) }
-  if (s.hint) return { state: 'waiting', tip: t('progress', labels[s.hint]) }
+  for (const p of s.checking) return { state: 'waiting', tip: t('progress', labels[p]) }
   if (s.pending.length) return { state: 'sending', tip: t('sending') }
-  if (s.archiveIssue === 'failure') return { state: 'error', tip: t('archiveError') }
+  if (s.archive.phase === 'failed') return { state: 'error', tip: t('archiveError') }
   return { state: 'idle', tip: t('details') }
 }
 
@@ -56,6 +61,7 @@ export function createBar(
     change: (targets: Provider[], event: MouseEvent) => void
     switchTo: (provider: Provider) => void
     refresh: () => void
+    recheck: () => void
     pin: (point: Point) => void
     moved: (slot: Slot, avoided: boolean, compact: boolean) => void
   },
@@ -72,36 +78,45 @@ export function createBar(
   root.append(el('style', '', theme + '\n' + styles), strip, panel)
   document.documentElement.append(host)
   const appearance = followTheme(host)
-  const more = button(
-    t('details'),
-    () => {
-      setOpen(panel.hidden)
-      if (!panel.hidden) actions.refresh()
-    },
-    'more',
-  )
-  more.setAttribute('aria-expanded', 'false')
-  more.setAttribute('aria-controls', panel.id)
+  function togglePanel() {
+    setOpen(panel.hidden)
+    if (!panel.hidden) actions.refresh()
+  }
+  const more = button(t('details'), togglePanel, 'more')
+  const cloud = button(t('archive'), togglePanel, 'cloud')
+  cloud.hidden = true
+  for (const b of [more, cloud]) {
+    b.setAttribute('aria-expanded', 'false')
+    b.setAttribute('aria-controls', panel.id)
+  }
   more.append(icon(Ellipsis))
   const controls = el('div', 'controls')
   const rim = el('span', 'rim')
   rim.setAttribute('aria-hidden', 'true')
-  strip.append(controls, more, rim)
+  strip.append(controls, cloud, more, rim)
   let successTimer = 0
-  let hadPending = false
+  const awaiting = new Map<Provider, string>()
+  let successId: string | undefined
   function updateStatus(s: BarState) {
     const { state, tip } = deliveryState(s)
     more.title = tip
     // Only completing a delivery can show green. Restoring the archive
     // connection or reopening the menu cannot replay the confirmation.
-    const confirmed = Object.values(s.results).some((r) => r?.outcome === 'confirmed')
-    const justDelivered = hadPending && state === 'idle' && confirmed
-    hadPending = s.pending.length > 0
-    if (state === 'idle' && confirmed && strip.dataset.state === 'success') return
+    let delivered: string | undefined
+    for (const [target, id] of awaiting) {
+      if (s.attemptIds.get(target) === id && s.results[target]?.outcome === 'confirmed') delivered = id
+    }
+    awaiting.clear()
+    for (const [target, id] of s.attemptIds) {
+      if (s.pending.includes(target) || s.results[target]?.outcome === 'uncertain') awaiting.set(target, id)
+    }
+    if (state === 'idle' && successId && [...s.attemptIds.values()].includes(successId)) return
     clearTimeout(successTimer)
-    if (justDelivered) {
+    successId = state === 'idle' ? delivered : undefined
+    if (successId) {
       strip.dataset.state = 'success'
       successTimer = window.setTimeout(() => {
+        successId = undefined
         strip.dataset.state = 'idle'
       }, 1800)
     } else strip.dataset.state = state
@@ -117,6 +132,7 @@ export function createBar(
   function setOpen(open: boolean) {
     panel.hidden = !open
     more.setAttribute('aria-expanded', String(open))
+    cloud.setAttribute('aria-expanded', String(open))
     if (open) placement.update()
   }
   const listeners = new AbortController()
@@ -180,12 +196,12 @@ export function createBar(
       if (s.blocked.has(p)) {
         b.dataset.issue = 'waiting'
         b.title = labels[p] + ' · ' + t('modal')
-      } else if (outcome === 'unsent' || outcome === 'uncertain' || s.hint === p) {
+      } else if (outcome === 'unsent' || outcome === 'uncertain' || s.checking.has(p)) {
         b.dataset.issue = outcome === 'unsent' ? 'error' : 'waiting'
         b.title =
           labels[p] +
           ' · ' +
-          (outcome === 'unsent' ? t('unsent') : s.hint === p ? t('waiting') : t('uncertain'))
+          (outcome === 'unsent' ? t('unsent') : s.checking.has(p) ? t('waiting') : t('uncertain'))
       }
     }
     controls.replaceChildren(options, el('span', 'separator'), quick)
@@ -202,13 +218,14 @@ export function createBar(
       panel.append(heading)
     }
     if (s.notice) panel.append(el('div', 'warn', issueText(s.notice)))
+    if (s.verifying) panel.append(el('div', 'warn', t('sourcePending', list(s.verifying))))
     for (const p of others) {
       const result = s.results[p]
       const pending = s.pending.includes(p)
       if (!s.group?.members[p] && !pending && !result) continue
       const line = s.blocked.has(p)
         ? t('modal')
-        : s.hint === p
+        : s.checking.has(p)
           ? t('checking')
           : pending
             ? t('sending')
@@ -223,9 +240,12 @@ export function createBar(
         },
         'row',
       )
-      row.setAttribute('aria-description', line)
-      row.append(logo(p), el('span', 'status ' + (result?.outcome ?? ''), line), icon(ArrowUpRight))
+      row.disabled = s.unavailable.has(p)
+      row.setAttribute('aria-description', row.disabled ? t('findTab') : line)
+      row.append(logo(p), el('span', 'status ' + (result?.outcome ?? ''), line))
+      if (!row.disabled) row.append(icon(ArrowUpRight))
       panel.append(row)
+      if (row.disabled) panel.append(el('div', 'warn', t('findTab')))
       if (s.blocked.has(p)) panel.append(el('div', 'warn', t('modalHint')))
       if (result?.reason) panel.append(el('div', 'warn', issueText(result.reason)))
     }
@@ -240,12 +260,10 @@ export function createBar(
       }
       panel.append(recipients)
     }
-    if (s.hint) panel.append(el('div', 'warn', t('waitHint')))
+    if (s.checking.size) panel.append(el('div', 'warn', t('waitHint')))
     if (!s.available.length && !s.pending.length && !s.notice)
       panel.append(el('div', 'muted', t('noTargetsHint')))
-    const cloud = el('div', 'archive')
-    cloud.append(icon(Cloud), s.archive)
-    if (s.archive) panel.append(cloud)
+    panel.append(archivePanel(cloud, s.archive, actions.recheck))
     placement.update(s.position)
     if (focused?.classList.contains('quick')) quick.focus({ preventScroll: true })
     else if (focus && !root.activeElement)
@@ -255,6 +273,17 @@ export function createBar(
   }
   return {
     render,
+    updateArchive(view: ArchiveView) {
+      // Leave the recipient buttons in place during pointer and keyboard input.
+      const previous = panel.querySelector('.archive')
+      if (!previous) return
+      const focused = previous.contains(root.activeElement)
+      const section = archivePanel(cloud, view, actions.recheck)
+      previous.replaceWith(section)
+      if (focused)
+        (section.querySelector<HTMLButtonElement>('button:enabled') ?? cloud).focus({ preventScroll: true })
+      if (!panel.hidden) placement.update()
+    },
     remove() {
       clearTimeout(successTimer)
       setGlass(false)

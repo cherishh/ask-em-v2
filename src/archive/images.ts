@@ -1,4 +1,4 @@
-import { fileLimit } from '../shared/model'
+import { decode, fileLimit } from '../shared/model'
 
 // The caller must scope the search to the approved native user turn.
 // Avoid logos, input attachments, sidebar thumbnails and neighboring replies.
@@ -9,7 +9,8 @@ export function generatedImages(provider: 'chatgpt' | 'gemini', question: Elemen
     if (!turn || turn.querySelectorAll('[data-accepted-prompt-id]').length !== 1) return []
     return Array.from(
       turn.querySelectorAll<HTMLImageElement>(
-        '[data-response-body] [data-testid="generated-image-preview"] img',
+        '[data-response-body] [data-testid="generated-image-preview"] img, ' +
+          '[data-response-body] img[data-first-frame="true"][src^="data:image/"]',
       ),
     ).filter((img) => !question.contains(img) && img.closest('[data-turn-transcript]') === turn)
   }
@@ -44,6 +45,21 @@ export async function captureImage(img: HTMLImageElement): Promise<Snapshot> {
     img.naturalWidth === width &&
     img.naturalHeight === height
   const changed = { source: 'missing', reason: 'changed' } as const
+  // ChatGPT embeds the first frame of a browser preview as a JPEG. Keep
+  // those exact bytes, without fetching a URL or re-encoding the pixels.
+  if (img.dataset.firstFrame === 'true' && src.startsWith('data:image/')) {
+    const header = /^data:image\/(jpe?g|png|webp);base64,/i.exec(src)
+    if (header && src.length <= Math.ceil(fileLimit / 3) * 4 + header[0].length) {
+      try {
+        const type = 'image/' + header[1]!.toLowerCase().replace(/^jpg$/, 'jpeg')
+        const bytes = new Blob([decode(src.slice(header[0].length))], { type })
+        if (bytes.size && bytes.size <= fileLimit && current())
+          return { source: 'blob', bytes, width, height }
+      } catch {
+        // A nonstandard data URL can still have readable pixels.
+      }
+    }
+  }
   if (src.startsWith('blob:' + location.origin + '/')) {
     try {
       const res = await fetch(src, { signal: AbortSignal.timeout(4000), redirect: 'error' })

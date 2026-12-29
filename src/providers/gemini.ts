@@ -1,5 +1,5 @@
 import { sendLabel } from './labels'
-import { composer, elements, enabled, pasteFiles, turn, unique, visible, type Site } from './dom'
+import { composer, elements, enabled, pasteFiles, turn, unique, userText, visible, type Site } from './dom'
 export const gemini: Site = {
   composer() {
     const ed = unique('.ql-editor[contenteditable=true][role=textbox]')
@@ -45,7 +45,7 @@ export const gemini: Site = {
         row.answer = copy.textContent?.trim() ?? ''
       }
       const lines = elements('.query-text-line', user)
-      if (lines.length) row.question = lines.map((l) => l.innerText).join('\n')
+      if (lines.length) row.question = lines.map(userText).join('\n')
       return [row]
     })
   },

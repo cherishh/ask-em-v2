@@ -1,6 +1,8 @@
+import { navigation } from './evidence'
+import { cancelReceipt, deferReceipt, receipt } from './receipt'
 import { report } from './log'
 import { reasonCode } from '../shared/log'
-import { identify, message, norm, sameThread, type FileRef, type Result, type Turn } from '../shared/model'
+import { identify, message, norm, sameThread, type FileRef, type Result } from '../shared/model'
 import { ask, type SendCommand } from '../shared/protocol'
 import {
   blockedComposer,
@@ -60,20 +62,6 @@ export function until<T>(
     wake()
   })
 }
-export function newTurn(turns: Turn[], baseline: Set<string>, text: string, files: number) {
-  const fresh = turns.filter((t) => !baseline.has(t.key))
-  if (fresh.length !== 1) return
-  const turn = fresh[0]!
-  const query = norm(turn.question),
-    expected = norm(text)
-  if (!expected) return files ? turn : undefined
-  if (query === expected || (files && query.includes(expected))) return turn
-  if (
-    query.replace(/^(You said:?|(?:你说|你說|您說|あなた|나의 말|Dijiste|Tú dijiste)[：:])\s*/i, '') ===
-    expected
-  )
-    return turn
-}
 function complete(items: string[], files: FileRef[]) {
   if (items.length !== files.length) return false
   try {
@@ -83,11 +71,21 @@ function complete(items: string[], files: FileRef[]) {
   }
 }
 export async function deliver(site: Site, cmd: SendCommand, active: () => boolean): Promise<Result> {
+  cancelReceipt()
+  let probe: ReturnType<typeof receipt> | undefined
   let clicked = false,
     interrupted = false
   let obstructed = false
   const modalReason = '目标页弹窗仍在，未发送，请检查原页'
   const interrupt = (event: Event) => {
+    if (clicked) {
+      if (
+        navigation(event) ||
+        (event.isTrusted && event.target instanceof Node && site.composer()?.root.contains(event.target))
+      )
+        interrupted = true
+      return
+    }
     // A user can dismiss the blocking dialog. Editing, pasting or clicking
     // the composer still cancels the delivery.
     if (
@@ -105,8 +103,8 @@ export async function deliver(site: Site, cmd: SendCommand, active: () => boolea
     )
       interrupted = true
   }
-  const events = ['pointerdown', 'keydown', 'paste']
-  for (const name of events) document.addEventListener(name, interrupt, true)
+  const events = ['pointerdown', 'keydown', 'paste', 'popstate', 'pagehide', 'click', 'input']
+  for (const name of events) window.addEventListener(name, interrupt, true)
   const { payload, expected, provider } = cmd
   const started = Date.now()
   let shell: HTMLElement | undefined
@@ -191,17 +189,15 @@ export async function deliver(site: Site, cmd: SendCommand, active: () => boolea
     const button = getReady()
     if (!button) throw Error(reason)
     report({ event: 'submit_click', ...timing() })
+    const read = receipt(site, cmd, prior, () => active() && !interrupted)
+    probe = read
     clicked = true
     button.click()
-    return await until<Result>(
+    read.clicked()
+    const result = await until(
       () => {
-        const page = identify(location.href)
-        if (!page || page.provider !== provider || unsafePage()) return
-        if (page.thread) {
-          if (expected && !sameThread(expected, page.thread)) throw Error('会话已变更')
-          const turn = newTurn(site.turns(), prior, payload.text, files.length)
-          if (turn) return { outcome: 'confirmed', thread: page.thread, turn: turn.key }
-        }
+        const match = read.check()
+        if (match) return match
         // A new background tab can clear the editor long before it paints
         // the transcript. Give it more time, never a second click.
         const draft = !seenPending && !expected && site.composer()
@@ -217,6 +213,10 @@ export async function deliver(site: Site, cmd: SendCommand, active: () => boolea
       () => (seenPending ? 120000 : 45000),
       '请在原页确认，未自动重发',
     )
+    // Independent acknowledgement also works after a worker restart. The
+    // original response is a fallback. Only one transaction can win.
+    await read.confirm(result).catch(() => false)
+    return result
   } catch (e) {
     let reason = message(e)
     if (!clicked && obstructed && !interrupted && active()) reason = modalReason
@@ -227,11 +227,13 @@ export async function deliver(site: Site, cmd: SendCommand, active: () => boolea
       const pendingTurn = site.hasPendingTurn?.()
       if (shell && !insertedInto && reasonCode(e) === 'editor') reason = '未确认模型已就绪，未填写或发送'
       if (clicked && reasonCode(e) === 'timeout') {
+        if (probe && !interrupted && probe.diagnostics().count <= 1) deferReceipt(site, cmd, probe)
         if (pendingTurn) reason = '目标仍在处理，请在原页确认，未自动重发'
         else if (draftMatches) reason = '发送后原文仍在输入框，请在原页确认，未自动重发'
       }
       report({
         event: 'target_failed',
+        ...probe?.diagnostics(),
         ...timing(),
         reason: reasonCode(reason),
         draftPresent: !!draft,
@@ -246,6 +248,6 @@ export async function deliver(site: Site, cmd: SendCommand, active: () => boolea
     } catch {}
     return { outcome: clicked ? 'uncertain' : 'unsent', reason }
   } finally {
-    for (const name of events) document.removeEventListener(name, interrupt, true)
+    for (const name of events) window.removeEventListener(name, interrupt, true)
   }
 }
